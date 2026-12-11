@@ -19,7 +19,7 @@ def main(directory, repo_id, model_card=None):
     manifest = json.loads((directory / "browser_manifest.json").read_text(encoding="utf-8"))
     report = json.loads((directory / "webgpu_metrics.json").read_text(encoding="utf-8"))
     if manifest["task"] == "bubble-ocr":
-        if repo_id != "Remidesbois/LightOnOCR-3-Poneglyph" or not report["verified"] or report["metrics"]["sample_count"] != 1612 or report["metrics"]["token_limit_count"] or report["metrics"]["blank_count"]:
+        if repo_id != "Remidesbois/poneglyph-lightonocr3-bubble-fr" or not report["verified"] or report["metrics"]["sample_count"] != 1612 or report["metrics"]["token_limit_count"] or report["metrics"]["blank_count"]:
             raise RuntimeError("Bubble WebGPU validation is not complete")
     elif not report["verified"] or report["metrics"]["num_samples"] != 189 or report["metrics"]["truncated_pages"] or report["metrics"]["invalid_blocks"]:
         raise RuntimeError("Full-page WebGPU validation is not complete")
@@ -80,7 +80,7 @@ def main(directory, repo_id, model_card=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--repo-id", default="Remidesbois/LightOnOCR-3-Poneglyph-bbox")
+    parser.add_argument("--repo-id", default="Remidesbois/poneglyph-lightonocr3-page-fr")
     parser.add_argument("--model-card", type=Path, help="Updated native model card linking the validated ONNX assets")
     args = parser.parse_args()
     main(args.directory, args.repo_id, args.model_card)

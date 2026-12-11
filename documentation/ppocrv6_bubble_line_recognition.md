@@ -1,6 +1,6 @@
 # PP-OCRv6 Bubble Line Recognition
 
-Ce document décrit le modèle OCR local navigateur `ppocrv6Line`, publié sur Hugging Face dans [`Remidesbois/pp-ocrv6-one-piece-bubble-line-rec`](https://huggingface.co/Remidesbois/pp-ocrv6-one-piece-bubble-line-rec).
+Ce document décrit le modèle OCR local navigateur `ppocrv6Line`, publié sur Hugging Face dans [`Remidesbois/poneglyph-ppocrv6-small-line-rec-fr`](https://huggingface.co/Remidesbois/poneglyph-ppocrv6-small-line-rec-fr).
 
 Le modèle est composé de deux graphes ONNX :
 

@@ -46,15 +46,15 @@ precedence over this summary if they differ.
 Model artifacts are downloaded separately and are not distributed under the
 Poneglyph MIT License. This includes, without limitation:
 
-- `Remidesbois/LightonOCR-2-1b-poneglyph-bbox`;
-- `Remidesbois/LightonOCR-2-1b-poneglyph`;
-- `Remidesbois/surya-ocr-2-poneglyph-bbox`;
-- `Remidesbois/surya-bubble-ocr-poneglyph`;
-- `Remidesbois/pp-ocrv6-one-piece-bubble-line-rec`;
-- `Remidesbois/indra-ocr-poneglyph-bubble`; and
+- `Remidesbois/poneglyph-lightonocr2-1b-page-fr`;
+- `Remidesbois/poneglyph-lightonocr2-1b-bubble-fr`;
+- `Remidesbois/poneglyph-surya-ocr2-page-fr`;
+- `Remidesbois/poneglyph-surya-ocr2-bubble-fr`;
+- `Remidesbois/poneglyph-ppocrv6-small-line-rec-fr`;
+- `Remidesbois/poneglyph-indra-ocr-bubble-fr`; and
 - `Remidesbois/YoloPiece_OneShot_Models`.
 
-`Remidesbois/indra-ocr-poneglyph-bubble` is a fine-tune of Datalab's
+`Remidesbois/poneglyph-indra-ocr-bubble-fr` is a fine-tune of Datalab's
 [Indra OCR](https://huggingface.co/datalab-to/indra-ocr) and keeps its modified
 OpenRAIL-M license, shipped in that repository, including its use restrictions
 (free for research, personal use and organizations under the stated funding or

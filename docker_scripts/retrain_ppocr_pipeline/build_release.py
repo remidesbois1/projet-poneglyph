@@ -14,8 +14,8 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-PP_REPO = 'Remidesbois/pp-ocrv6-one-piece-bubble-line-rec'
-READER_REPO = 'Remidesbois/Poneglyph-ReaderNet'
+PP_REPO = 'Remidesbois/poneglyph-ppocrv6-small-line-rec-fr'
+READER_REPO = 'Remidesbois/poneglyph-readernet'
 DATE = '2026-11-03'
 
 

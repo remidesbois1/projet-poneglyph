@@ -23,11 +23,11 @@ DATASET_DIR = Path(
     os.getenv("SURYA_BBOX_DATASET_DIR", str(SCRIPT_DIR / "surya_bbox_dataset"))
 )
 FINAL_DIR = OUTPUT_DIR / "final_merged"
-HF_REPO = os.getenv("HF_REPO", "Remidesbois/surya-ocr-2-poneglyph-bbox")
+HF_REPO = os.getenv("HF_REPO", "Remidesbois/poneglyph-surya-ocr2-page-fr")
 BASE_MODEL = os.getenv("SURYA_BBOX_MODEL_ID", "datalab-to/surya-ocr-2")
 LIGHTON_MODEL = os.getenv(
     "SURYA_BBOX_LIGHTON_BASELINE_MODEL_ID",
-    "Remidesbois/LightonOCR-2-1b-poneglyph-bbox",
+    "Remidesbois/poneglyph-lightonocr2-1b-page-fr",
 )
 PROMPT = get_prompt("ocr_page_bbox_training_lines", "SURYA_BBOX_USER_PROMPT")
 

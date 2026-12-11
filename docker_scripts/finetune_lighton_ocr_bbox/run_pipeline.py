@@ -20,7 +20,7 @@ os.chdir(SCRIPT_DIR)
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(PROJECT_ROOT / ".env")
 
-DEFAULT_HF_REPO = "Remidesbois/LightonOCR-2-1b-poneglyph-bbox"
+DEFAULT_HF_REPO = "Remidesbois/poneglyph-lightonocr2-1b-page-fr"
 
 
 def env_bool(name, default=False):

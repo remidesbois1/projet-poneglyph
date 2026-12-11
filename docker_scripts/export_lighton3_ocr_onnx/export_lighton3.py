@@ -67,7 +67,7 @@ def export(source, output, task="page-ocr-bbox", source_revision=None):
     for name in files[-2:]:
         shutil.copy2(source / name, output / name)
     bubble = task == "bubble-ocr"
-    manifest = {"schema": 1, "model_id": "Remidesbois/LightOnOCR-3-Poneglyph" if bubble else "Remidesbois/LightOnOCR-3-Poneglyph-bbox",
+    manifest = {"schema": 1, "model_id": "Remidesbois/poneglyph-lightonocr3-bubble-fr" if bubble else "Remidesbois/poneglyph-lightonocr3-page-fr",
                 "task": task, "source_sha256": digest(source / "model.safetensors"),
                 "config": config, "format": "mixed-fp16-fp32", "chunk_size": 32,
                 "max_new_tokens": 256 if bubble else 1280, "vision_attention_chunks": 16,

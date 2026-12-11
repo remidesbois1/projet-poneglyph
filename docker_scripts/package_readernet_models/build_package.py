@@ -221,7 +221,7 @@ def main() -> None:
             }
     manifest = {
         "schema_version": 1,
-        "repository": "Remidesbois/Poneglyph-ReaderNet",
+        "repository": "Remidesbois/poneglyph-readernet",
         "runtime": {
             "ordering": "panel-constrained; no global bubble ordering",
             "panel_polygon_representation": "detector bounding box as a four-point polygon",

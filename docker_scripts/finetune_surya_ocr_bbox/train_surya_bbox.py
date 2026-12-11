@@ -50,7 +50,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 MODEL_ID = os.getenv("SURYA_BBOX_MODEL_ID", "datalab-to/surya-ocr-2")
 LIGHTON_BASELINE_MODEL_ID = os.getenv(
     "SURYA_BBOX_LIGHTON_BASELINE_MODEL_ID",
-    "Remidesbois/LightonOCR-2-1b-poneglyph-bbox",
+    "Remidesbois/poneglyph-lightonocr2-1b-page-fr",
 )
 DATASET_DIR = Path(
     os.getenv("SURYA_BBOX_DATASET_DIR", str(SCRIPT_DIR / "surya_bbox_dataset"))
@@ -1401,7 +1401,7 @@ def metric_subset(metrics):
 
 def save_comparison(path, surya_metrics, lighton_metrics=None, error=None):
     payload = {
-        "surya_model_id": os.getenv("HF_REPO", "Remidesbois/surya-ocr-2-poneglyph-bbox"),
+        "surya_model_id": os.getenv("HF_REPO", "Remidesbois/poneglyph-surya-ocr2-page-fr"),
         "metrics_version": 2,
         "lighton_model_id": LIGHTON_BASELINE_MODEL_ID,
         "bbox_norm_scale": BBOX_NORM_SCALE,
@@ -1504,7 +1504,7 @@ def run_final_surya_benchmark(model, processor, test_dataset):
     )
     save_benchmark(
         FINAL_DIR / "benchmark_surya_bbox.json",
-        os.getenv("HF_REPO", "Remidesbois/surya-ocr-2-poneglyph-bbox"),
+        os.getenv("HF_REPO", "Remidesbois/poneglyph-surya-ocr2-page-fr"),
         metrics,
         results,
     )

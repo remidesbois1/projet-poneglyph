@@ -170,7 +170,7 @@ docker run --rm --entrypoint bash ^
 
 The browser package is published under:
 
-`https://huggingface.co/Remidesbois/pp-ocrv6-one-piece-bubble-line-rec/tree/main/onnx`
+`https://huggingface.co/Remidesbois/poneglyph-ppocrv6-small-line-rec-fr/tree/main/onnx`
 
 It contains:
 

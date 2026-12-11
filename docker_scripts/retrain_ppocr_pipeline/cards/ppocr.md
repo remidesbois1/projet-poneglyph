@@ -28,7 +28,7 @@ The same historical test split was evaluated before and after training: 129 page
 
 Crop predictions use native PyTorch CUDA FP32. Full-page results use the actual production worker functions through Skia Canvas and ONNX Runtime Node CPU. Text is matched to annotations one-to-one at IoU >= 0.5; missed bubbles receive empty text. Unmatched predictions are counted separately, not included in CER. Annotation completeness is unproven, so these counts do not establish precision. Case and punctuation are scored after NFKC, apostrophe, ellipsis and whitespace normalization.
 
-The full-page configuration uses the existing [ReaderNet bubble detector](https://huggingface.co/Remidesbois/Poneglyph-ReaderNet), confidence **0.25**, and this new recognizer. Newly retrained page-level YOLO candidates did not improve the selected validation operating point and are published separately in ReaderNet rather than replacing active detector weights.
+The full-page configuration uses the existing [ReaderNet bubble detector](https://huggingface.co/Remidesbois/poneglyph-readernet), confidence **0.25**, and this new recognizer. Newly retrained page-level YOLO candidates did not improve the selected validation operating point and are published separately in ReaderNet rather than replacing active detector weights.
 
 ## Image and text contract
 

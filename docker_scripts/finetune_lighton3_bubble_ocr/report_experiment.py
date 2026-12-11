@@ -140,7 +140,7 @@ Voir `report.html` pour les erreurs détaillées et `experiment_summary.json` po
 IDs, pages, references, CER, WER and exact match were independently checked.
 Paired page-cluster bootstrap, 5,000 resamples: LightOn minus Surya CER
 95% interval **{delta[0]*100:+.4f} to {delta[1]*100:+.4f} percentage points**.
-Surya comparison: [surya-bubble-ocr-poneglyph frozen benchmark](https://huggingface.co/Remidesbois/surya-bubble-ocr-poneglyph/blob/7d7b358c545cfe757329f780da6ed4100bb5909f/benchmark_test.json), dated 2026-10-05.
+Surya comparison: [surya-bubble-ocr-poneglyph frozen benchmark](https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr/blob/7d7b358c545cfe757329f780da6ed4100bb5909f/benchmark_test.json), dated 2026-10-05.
 
 First phase: decoder LR 1.2e-5, six epochs, 60 warmup updates, cosine decay,
 effective batch 32 (32 crops / update), mild photometric augmentation.

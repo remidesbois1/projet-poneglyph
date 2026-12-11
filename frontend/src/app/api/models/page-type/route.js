@@ -1,5 +1,5 @@
 const MODEL_REVISION = '5830f91ae3524a7a9da8d33a7a1b5242b677e5f1';
-const MODEL_URL = `https://huggingface.co/Remidesbois/Poneglyph-Classifier/resolve/${MODEL_REVISION}/page_type_classifier.onnx`;
+const MODEL_URL = `https://huggingface.co/Remidesbois/poneglyph-mobilenetv3-page-classifier/resolve/${MODEL_REVISION}/page_type_classifier.onnx`;
 
 export const runtime = 'nodejs';
 

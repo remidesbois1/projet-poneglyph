@@ -14,6 +14,6 @@ Pinned revision: `d97d4cd2903a7ebe49276a5269c4f3b7df608be7`
 - Samples: 257
 - Hardware: NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb
 - Protocol: Ultralytics YOLO11n-seg validation at 1504 px with box and mask metrics over polygon panel annotations.
-- Evidence: https://huggingface.co/Remidesbois/Poneglyph-ReaderNet/blob/d97d4cd2903a7ebe49276a5269c4f3b7df608be7/metrics/panel_detector_metrics.json
+- Evidence: https://huggingface.co/Remidesbois/poneglyph-readernet/blob/d97d4cd2903a7ebe49276a5269c4f3b7df608be7/metrics/panel_detector_metrics.json
 
 > Generated from `shared/model-registry.json`; update the registry and rerun `node scripts/render-model-registry.mjs`.

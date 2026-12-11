@@ -54,9 +54,9 @@ rechargement Transformers standard, sans les patches d'entraînement. Le test in
 des IC à 95 % par bootstrap de pages (5 000 réplications) et des scores bruts.
 
 `publish_model.py` n'accepte que le dépôt bulle nouvellement vide
-`Remidesbois/LightOnOCR-3-Poneglyph`. Il exige l'export vérifié et le test complet,
+`Remidesbois/poneglyph-lightonocr3-bubble-fr`. Il exige l'export vérifié et le test complet,
 publie une liste fermée de poids/configs/agrégats, puis contrôle le SHA-256 distant.
-Le dépôt bbox reste `Remidesbois/LightOnOCR-3-Poneglyph-bbox`.
+Le dépôt bbox reste `Remidesbois/poneglyph-lightonocr3-page-fr`.
 
 ## Audit et protocole final
 

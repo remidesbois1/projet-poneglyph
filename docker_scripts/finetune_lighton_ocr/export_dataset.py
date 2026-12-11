@@ -56,7 +56,7 @@ CLEAN_DATASET = os.getenv("LIGHTON_CLEAN_DATASET", "0").lower() not in {
 SPLIT_MANIFEST = OUTPUT_DIR / "split_manifest.json"
 BASELINE_BENCHMARK = os.getenv(
     "LIGHTON_BASELINE_BENCHMARK",
-    "https://huggingface.co/Remidesbois/LightonOCR-2-1b-poneglyph/resolve/main/benchmark_test.json",
+    "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-bubble-fr/resolve/main/benchmark_test.json",
 )
 NEAR_DUPLICATE_DISTANCE = int(os.getenv("LIGHTON_NEAR_DUPLICATE_DISTANCE", "4"))
 

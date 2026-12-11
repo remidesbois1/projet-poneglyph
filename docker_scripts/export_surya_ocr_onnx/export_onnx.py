@@ -342,7 +342,7 @@ def export(source, out, chunk_size=32):
     def digest(path):
         with path.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
-    manifest = {"schema": 1, "model_id": "Remidesbois/surya-bubble-ocr-poneglyph",
+    manifest = {"schema": 1, "model_id": "Remidesbois/poneglyph-surya-ocr2-bubble-fr",
                 "source_sha256": digest(source / "model.safetensors"), "config": config,
                 "format": "mixed-fp16-fp32", "chunk_size": chunk_size, "max_new_tokens": 256,
                 "prompt_chunks": chunks, "image_token_id": 11, "stop_ids": [2],

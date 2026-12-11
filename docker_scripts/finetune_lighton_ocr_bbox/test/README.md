@@ -117,7 +117,7 @@ import torch
 from PIL import Image
 from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor
 
-MODEL_ID = "Remidesbois/LightonOCR-2-1b-poneglyph-bbox"
+MODEL_ID = "Remidesbois/poneglyph-lightonocr2-1b-page-fr"
 IMAGE_PATH = "page.jpg"
 
 processor = LightOnOcrProcessor.from_pretrained(MODEL_ID)

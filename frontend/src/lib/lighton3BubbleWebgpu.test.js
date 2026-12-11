@@ -24,7 +24,7 @@ describe('LightOnOCR 3 bubble contract', () => {
         const engine = new Lighton3BubbleWebGPU();
         expect(engine.descriptor.prepareImage).toBe(prepareLighton3BubbleImage);
         expect(engine.descriptor.localPath).toBe('/models/lighton3-bubble');
-        expect(engine.descriptor.modelBase).toMatch(/LightOnOCR-3-Poneglyph\/resolve\/[0-9a-f]{40}\/onnx$/);
+        expect(engine.descriptor.modelBase).toMatch(/poneglyph-lightonocr3-bubble-fr\/resolve\/[0-9a-f]{40}\/onnx$/);
         const [w, h] = suryaDimensions(80, 60, manifest.min_pixels, manifest.max_pixels);
         expect([w, h]).toEqual([320, 224]);
         expect(w * h).toBeGreaterThanOrEqual(65536);

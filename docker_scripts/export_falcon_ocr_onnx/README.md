@@ -1,6 +1,6 @@
 # Falcon-OCR Poneglyph dans Chrome / WebGPU
 
-Export du modèle final `Remidesbois/Falcon-OCR-Poneglyph` en ONNX avec cache KV.
+Export du modèle final `Remidesbois/poneglyph-falcon-ocr-bubble-fr` en ONNX avec cache KV.
 La page `/sandbox/falcon` permet de charger le modèle, sélectionner une image et
 la transcrire localement. Falcon est également proposé dans le sélecteur OCR de
 la sandbox et de l’annotation.

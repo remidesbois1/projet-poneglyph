@@ -28,7 +28,7 @@ from common_training.env import env_bool, training_job_id, training_provider  # 
 from common_training.provider import provider_from_env  # noqa: E402
 
 
-DEFAULT_HF_REPO = "Remidesbois/LightonOCR-2-1b-poneglyph"
+DEFAULT_HF_REPO = "Remidesbois/poneglyph-lightonocr2-1b-bubble-fr"
 
 
 def parse_args():

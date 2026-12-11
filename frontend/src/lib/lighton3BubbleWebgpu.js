@@ -5,6 +5,7 @@ import { LIGHTON3_BUBBLE_MODEL_BASE } from './lighton3BubbleModel';
 export { LIGHTON3_BUBBLE_MODEL_BASE } from './lighton3BubbleModel';
 
 export function validateLighton3BubbleManifest(manifest) {
+    // The pinned dd066c12 manifest records the original ID, independent of the download URL.
     if (manifest.task !== 'bubble-ocr' || manifest.model_id !== 'Remidesbois/LightOnOCR-3-Poneglyph' ||
         manifest.prompt !== '' || manifest.thinking !== false || manifest.max_new_tokens !== 256 ||
         manifest.min_pixels !== 65536 || manifest.max_pixels !== 1048576 || manifest.bbox ||

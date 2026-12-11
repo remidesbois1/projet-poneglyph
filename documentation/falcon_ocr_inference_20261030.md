@@ -1,6 +1,6 @@
 # Falcon OCR : accélération WebGPU
 
-Le modèle reste `Remidesbois/Falcon-OCR-Poneglyph`, révision
+Le modèle reste `Remidesbois/poneglyph-falcon-ocr-bubble-fr`, révision
 `abd33103ab9fef627d89ef430e1ecb1c15fb7194`. Le nouveau décodeur utilise les
 poids et le préremplissage du graphe ONNX existant, puis réalise la génération
 token par token avec des kernels WebGPU et un cache KV de taille fixe. Les

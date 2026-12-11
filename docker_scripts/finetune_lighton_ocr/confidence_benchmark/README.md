@@ -9,7 +9,7 @@ deux questions :
    erroné ?
 
 Le jeu évalué est le split test public figé de
-`Remidesbois/LightonOCR-2-1b-poneglyph`. Les identifiants de ce split sont
+`Remidesbois/poneglyph-lightonocr2-1b-bubble-fr`. Les identifiants de ce split sont
 recroisés avec les lignes actuellement `Validé` de Supabase, puis les crops et
 ground truths sont réexportés depuis Supabase.
 
@@ -40,7 +40,7 @@ python docker_scripts/finetune_lighton_ocr/confidence_benchmark/lighton_confiden
 python docker_scripts/finetune_lighton_ocr/confidence_benchmark/lighton_confidence_benchmark.py infer --resume
 
 # Autre modèle ou révision immuable
-python docker_scripts/finetune_lighton_ocr/confidence_benchmark/lighton_confidence_benchmark.py infer --model-id Remidesbois/LightonOCR-2-1b-poneglyph --revision COMMIT
+python docker_scripts/finetune_lighton_ocr/confidence_benchmark/lighton_confidence_benchmark.py infer --model-id Remidesbois/poneglyph-lightonocr2-1b-bubble-fr --revision COMMIT
 ```
 
 Les secrets sont chargés depuis `.env` à la racine, comme dans les scripts de

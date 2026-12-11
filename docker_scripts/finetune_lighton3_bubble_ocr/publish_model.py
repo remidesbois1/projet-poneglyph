@@ -9,7 +9,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from huggingface_hub import CommitOperationAdd, HfApi
 
-TARGET_REPO = "Remidesbois/LightOnOCR-3-Poneglyph"
+TARGET_REPO = "Remidesbois/poneglyph-lightonocr3-bubble-fr"
 
 
 def publish(source):

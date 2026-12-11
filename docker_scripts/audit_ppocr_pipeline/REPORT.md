@@ -256,8 +256,8 @@ Le [résumé JSON](summary.json) conserve les métriques, comparaisons appariée
 
 | Artefact | Révision |
 | --- | --- |
-| `Remidesbois/pp-ocrv6-one-piece-bubble-line-rec` | `10b932d4aadca2830850ccf5951116597404bef8` |
-| `Remidesbois/Poneglyph-ReaderNet` | `d97d4cd2903a7ebe49276a5269c4f3b7df608be7` |
+| `Remidesbois/poneglyph-ppocrv6-small-line-rec-fr` | `10b932d4aadca2830850ccf5951116597404bef8` |
+| `Remidesbois/poneglyph-readernet` | `d97d4cd2903a7ebe49276a5269c4f3b7df608be7` |
 
 Les dimensions observées sont 1 024 × 1 024 pour le détecteur de lignes, hauteur 48 avec largeur dynamique pour la reconnaissance, 800 pour le détecteur de bulles et 1 504 pour les cases. Il faut privilégier les métadonnées ONNX effectivement chargées aux anciennes valeurs documentées.
 

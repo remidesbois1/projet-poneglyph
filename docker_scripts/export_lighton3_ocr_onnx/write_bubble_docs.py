@@ -114,7 +114,7 @@ and individual predictions are never uploaded.
 
 Implementation: Poneglyph `Lighton3BubbleWebGPU`, `lighton3Bubble.worker.js`, annotation
 model selector and `/sandbox/lighton3-bubble`. Existing page OCR uses
-[LightOnOCR-3-Poneglyph-bbox](https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph-bbox).
+[LightOnOCR-3-Poneglyph-bbox](https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr).
 
 References: [original model contract](https://huggingface.co/lightonai/LightOnOCR-3-0.8B),
 [ORT GPU tensor lifecycle](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html).

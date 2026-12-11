@@ -74,7 +74,7 @@ export default function Lighton3BubbleSandbox() {
         <header><p className="text-sm uppercase tracking-widest text-sky-400">Transcription sur votre GPU</p>
             <h1 className="text-4xl font-semibold mt-3">LightOnOCR 3 · bulles</h1>
             <p className="mt-3 text-slate-400">Le modèle Poneglyph 0.8B lit une bulle entière. Les images restent sur votre appareil.</p>
-            <a className="block mt-3 text-sm text-sky-400" href="https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph" target="_blank" rel="noreferrer">Modèle et mesures de précision ↗</a></header>
+            <a className="block mt-3 text-sm text-sky-400" href="https://huggingface.co/Remidesbois/poneglyph-lightonocr3-bubble-fr" target="_blank" rel="noreferrer">Modèle et mesures de précision ↗</a></header>
         {metrics?.verified && <section className="grid grid-cols-3 gap-4" aria-label="Précision WebGPU sur le test figé">
             {['cer', 'wer', 'exact_match'].map(key => <div key={key} className="rounded-xl border border-slate-700 p-4">
                 <p className="text-sm text-slate-400">{key === 'exact_match' ? 'Bulles exactes' : key.toUpperCase()} · WebGPU</p>

@@ -3,7 +3,7 @@
 Pipeline Docker dédié à la **reconnaissance du texte des bulles**, inspiré de
 `finetune_lighton_ocr` et `finetune_surya_bubble_ocr`, sans entraînement de détection.
 Il entraîne [tiiuae/Falcon-OCR](https://huggingface.co/tiiuae/Falcon-OCR) et publie
-sur [Remidesbois/Falcon-OCR-Poneglyph](https://huggingface.co/Remidesbois/Falcon-OCR-Poneglyph).
+sur [Remidesbois/poneglyph-falcon-ocr-bubble-fr](https://huggingface.co/Remidesbois/poneglyph-falcon-ocr-bubble-fr).
 
 ## Lancement Windows
 

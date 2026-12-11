@@ -56,6 +56,6 @@ def publish(source, repo_id):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--repo-id", default="Remidesbois/LightOnOCR-3-Poneglyph-bbox")
+    parser.add_argument("--repo-id", default="Remidesbois/poneglyph-lightonocr3-page-fr")
     args = parser.parse_args()
     publish(args.source, args.repo_id)

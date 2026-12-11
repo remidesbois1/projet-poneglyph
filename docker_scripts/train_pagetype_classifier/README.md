@@ -63,7 +63,7 @@ python docker_scripts/train_pagetype_classifier/train_final.py `
 
 ## Dataset & Benchmark (One Piece Tomes 1 à 7)
 
-- **Hugging Face Model:** [Remidesbois/Poneglyph-Classifier](https://huggingface.co/Remidesbois/Poneglyph-Classifier)
+- **Hugging Face Model:** [Remidesbois/poneglyph-mobilenetv3-page-classifier](https://huggingface.co/Remidesbois/poneglyph-mobilenetv3-page-classifier)
 
 ### Dataset Annoté (1 415 pages)
 

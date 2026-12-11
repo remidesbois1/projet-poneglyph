@@ -4,7 +4,7 @@ Source : `docker_scripts/finetune_lighton3_bubble_ocr/outputs/rtx5090-20261012-b
 checkpoint **1175**, révision native HF **3d8ee1c3f32ad7e662a2543cc77e75240801fd26**.
 SHA-256 safetensors : `45c7aa6054eddd1a879715fdb5a3f208dbfedefe06ec270a2f83d7032e61820f`.
 
-Artefacts publiés et vérifiés : [révision dd066c12](https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph/tree/dd066c12c4dcc990d71ebc78136e9c7c21c36522/onnx),
+Artefacts publiés et vérifiés : [révision dd066c12](https://huggingface.co/Remidesbois/poneglyph-lightonocr3-bubble-fr/tree/dd066c12c4dcc990d71ebc78136e9c7c21c36522/onnx),
 épinglée dans le frontend. Test WebGPU : **CER 0,393746 %**, **WER 1,409561 %**,
 **exact match 92,2457 %** ; 205 erreurs de caractères contre 202 en natif,
 1 600/1 612 transcriptions identiques, aucune sortie vide ou tronquée.
@@ -74,7 +74,7 @@ mesure la fidélité de conversion, pas un nouveau benchmark indépendant.
 ```powershell
 python docker_scripts/export_lighton3_ocr_onnx/score_bubble_results.py --directory frontend/public/models/lighton3-bubble --date 2026-10-13
 docker run --rm -v "${bubbleSource}:/source:ro" -v "${bubbleOutput}:/output" -v "${bubbleScripts}:/scripts:ro" poneglyph/lighton3-onnx:5090 /scripts/export_lighton3_ocr_onnx/write_bubble_docs.py --directory /output --model-card /source/README.md
-python docker_scripts/export_lighton3_ocr_onnx/publish_onnx.py --directory frontend/public/models/lighton3-bubble --repo-id Remidesbois/LightOnOCR-3-Poneglyph --model-card frontend/public/models/lighton3-bubble/model_card.md
+python docker_scripts/export_lighton3_ocr_onnx/publish_onnx.py --directory frontend/public/models/lighton3-bubble --repo-id Remidesbois/poneglyph-lightonocr3-bubble-fr --model-card frontend/public/models/lighton3-bubble/model_card.md
 ```
 
 La publication est conditionnée par le test complet, les 16 contrôles CUDA et

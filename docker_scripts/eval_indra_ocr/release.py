@@ -19,7 +19,7 @@ from pathlib import Path
 
 from indra_lib import HERE, INDRA_DIR, OUT
 
-REPO = "Remidesbois/indra-ocr-poneglyph-bubble"
+REPO = "Remidesbois/poneglyph-indra-ocr-bubble-fr"
 REL = OUT / "release"
 REC = OUT / "ft/runs/r2_lr3e-4/rec_best.onnx"
 DET = OUT / "ft/det_runs/d1_lr1e-3/det_last.onnx"
@@ -145,10 +145,10 @@ def build():
     files = {k: {"path": f"onnx/indra_{k}_bubble.onnx", "sha256": sha(REL / f"onnx/indra_{k}_bubble.onnx"),
                  "bytes": (REL / f"onnx/indra_{k}_bubble.onnx").stat().st_size} for k in ("det", "rec")}
     manifest = {
-        "name": "indra-ocr-poneglyph-bubble", "base_model": "datalab-to/indra-ocr", "base_revision": BASE_REVISION,
+        "name": REPO.split("/")[-1], "base_model": "datalab-to/indra-ocr", "base_revision": BASE_REVISION,
         "files": files, "det_scale": DET_SCALE, "rec_height": meta["rec_height"], "rec_window": meta["rec_window"],
         "blank_token_id": 0, "vocab": json.loads(meta["vocab"])["chars"],
-        "postprocess": pp, "postprocess_source": "Remidesbois/pp-ocrv6-one-piece-bubble-line-rec a6dddec (rules built from training labels only)",
+        "postprocess": pp, "postprocess_source": "Remidesbois/poneglyph-ppocrv6-small-line-rec-fr a6dddec (rules built from training labels only)",
     }
     (REL / "onnx/browser_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     m = metrics()

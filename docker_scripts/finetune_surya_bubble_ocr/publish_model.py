@@ -109,7 +109,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--onnx-dir", type=Path, required=True)
-    parser.add_argument("--repo-id", default="Remidesbois/surya-bubble-ocr-poneglyph")
+    parser.add_argument("--repo-id", default="Remidesbois/poneglyph-surya-ocr2-bubble-fr")
     parser.add_argument("--parent-revision", help="Abort rather than overwrite a newer repository revision")
     args = parser.parse_args()
     publish(args.source, args.repo_id, args.onnx_dir, args.parent_revision)

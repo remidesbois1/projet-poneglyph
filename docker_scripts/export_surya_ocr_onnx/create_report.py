@@ -80,7 +80,7 @@ def main(directory):
 <p>Sur ce petit échantillon de validation : CER {metrics["validation_cer"]*100:.3f} %, transcription exacte {metrics["validation_exact"]*100:.2f} %. Ces résultats servent au contrôle du portage ; ils ne remplacent pas l'évaluation indépendante sur le test complet. Les deux cas de résistance sont exclus des agrégats ci-dessus.</p>
 <p>Export : {metrics["export_bytes"]/1e9:.3f} Go. Poids et matmuls FP16, états récurrents FP32, préremplissage par blocs de 32, décodeur spécialisé, caches conservés sur GPU.</p>
 <table><thead><tr><th>Bulle</th><th>Tokens</th><th>Image (ms)</th><th>Premier token (ms)</th><th>Total (ms)</th><th>Terminée</th></tr></thead><tbody>{rows}</tbody></table>
-<p><a href="browser_metrics.json">Métriques JSON</a> · <a href="performance.png">Figure PNG</a> · <a href="https://huggingface.co/Remidesbois/surya-bubble-ocr-poneglyph/tree/main/onnx">Export Hugging Face</a> · <a href="http://127.0.0.1:3000/sandbox/surya">Essayer Surya</a></p>
+<p><a href="browser_metrics.json">Métriques JSON</a> · <a href="performance.png">Figure PNG</a> · <a href="https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr/tree/main/onnx">Export Hugging Face</a> · <a href="http://127.0.0.1:3000/sandbox/surya">Essayer Surya</a></p>
 <p>Empreinte du modèle source : <code>{manifest["source_sha256"]}</code></p></main></html>'''
     (directory / "report.html").write_text(page, encoding="utf-8")
     print(json.dumps({k:v for k,v in metrics.items() if k != "stress"}), flush=True)

@@ -226,7 +226,7 @@ def export(source, destination):
     chunks = [tokenizer.encode(s).ids for s in prompt.split("<|image|>")]
     manifest = {
         "schema": 1,
-        "model_id": "Remidesbois/Falcon-OCR-Poneglyph",
+        "model_id": "Remidesbois/poneglyph-falcon-ocr-bubble-fr",
         "source_sha256": hashlib.file_digest(
             (source / "model.safetensors").open("rb"), "sha256"
         ).hexdigest(),

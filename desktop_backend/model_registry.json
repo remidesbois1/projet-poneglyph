@@ -2,7 +2,7 @@
   "schema_version": 1,
   "models": {
     "bbox": {
-      "repo_id": "Remidesbois/LightonOCR-2-1b-poneglyph-bbox",
+      "repo_id": "Remidesbois/poneglyph-lightonocr2-1b-page-fr",
       "revision": "fb35b7f4f99b282d5c2867d5cf23e66df0d03925",
       "dir_name": "lighton-ocr-poneglyph-bbox",
       "trust_remote_code": false,
@@ -17,7 +17,7 @@
       ]
     },
     "base": {
-      "repo_id": "Remidesbois/LightonOCR-2-1b-poneglyph",
+      "repo_id": "Remidesbois/poneglyph-lightonocr2-1b-bubble-fr",
       "revision": "3d5181ce138e7d92132a741f1e54c3a9e602e129",
       "dir_name": "lighton-ocr-poneglyph",
       "trust_remote_code": false,
@@ -32,7 +32,7 @@
       ]
     },
     "surya": {
-      "repo_id": "Remidesbois/surya-bubble-ocr-poneglyph",
+      "repo_id": "Remidesbois/poneglyph-surya-ocr2-bubble-fr",
       "revision": "24a589633c9c4b57663bfc019b132f11b45f9eb8",
       "dir_name": "surya-bubble-ocr-poneglyph",
       "trust_remote_code": false,
@@ -47,7 +47,7 @@
       ]
     },
     "surya_bbox": {
-      "repo_id": "Remidesbois/surya-ocr-2-poneglyph-bbox",
+      "repo_id": "Remidesbois/poneglyph-surya-ocr2-page-fr",
       "revision": "671cfe63672286ccfe629079a8d57f7ed967f3d5",
       "dir_name": "surya-ocr-2-poneglyph-bbox",
       "trust_remote_code": false,

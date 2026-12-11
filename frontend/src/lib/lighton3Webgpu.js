@@ -3,7 +3,7 @@ import { prepareLighton3Image } from './lighton3Preprocessing';
 import { parseLighton3Grounding } from './lighton3Grounding';
 
 export const LIGHTON3_MODEL_BASE = process.env.NEXT_PUBLIC_LIGHTON3_MODEL_BASE ||
-    'https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph-bbox/resolve/b3ae1dac8ae48a0f43a7b78dcc7aa8d48b97a63d/onnx';
+    'https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr/resolve/b3ae1dac8ae48a0f43a7b78dcc7aa8d48b97a63d/onnx';
 
 export class Lighton3WebGPU extends SuryaWebGPU {
     constructor() {

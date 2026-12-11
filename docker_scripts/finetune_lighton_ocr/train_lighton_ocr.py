@@ -71,7 +71,7 @@ MAX_SEQUENCE_LENGTH = int(os.getenv("LIGHTON_MAX_SEQUENCE_LENGTH", "512"))
 GENERATION_BATCH_SIZE = int(os.getenv("LIGHTON_GENERATION_BATCH", "16"))
 BASELINE_URL = os.getenv(
     "LIGHTON_BASELINE_BENCHMARK_URL",
-    "https://huggingface.co/Remidesbois/LightonOCR-2-1b-poneglyph/resolve/main/benchmark_test.json",
+    "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-bubble-fr/resolve/main/benchmark_test.json",
 )
 PUBLISHED_CER = float(os.getenv("LIGHTON_PUBLISHED_CER", "0.0042395336512983575"))
 PUBLISHED_EXACT_MATCH = float(os.getenv("LIGHTON_PUBLISHED_EXACT_MATCH", "0.925531914893617"))

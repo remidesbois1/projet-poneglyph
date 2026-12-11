@@ -30,7 +30,7 @@ Selection minimized missed annotations without increasing unmatched predictions 
 
 Training used RunPod RTX 4090, seed 42, 1,065 train and 127 validated detector-validation pages, with historical page splits preserved. Five pages with unvalidated annotations were excluded from detector training/validation; two out-of-bounds train boxes were clipped and recorded. Thresholds and candidate selection were frozen before the selected final full-page test.
 
-With the [new PP-OCR recognizer](https://huggingface.co/Remidesbois/pp-ocrv6-one-piece-bubble-line-rec), the selected pipeline on 129 historical test pages / 1,221 bubbles reduces GT-conditioned final CER from **1.6245% to 1.0141%** and missed annotations from **12 to 4**. Unmatched detections increase from 6 to 9 on test. Text CER does not penalize these extra predictions or measure reading order. This historical holdout has already been inspected; it is not blind. The active detector also passed 20 real-page Chrome WASM checks.
+With the [new PP-OCR recognizer](https://huggingface.co/Remidesbois/poneglyph-ppocrv6-small-line-rec-fr), the selected pipeline on 129 historical test pages / 1,221 bubbles reduces GT-conditioned final CER from **1.6245% to 1.0141%** and missed annotations from **12 to 4**. Unmatched detections increase from 6 to 9 on test. Text CER does not penalize these extra predictions or measure reading order. This historical holdout has already been inspected; it is not blind. The active detector also passed 20 real-page Chrome WASM checks.
 
 ## Artifacts
 

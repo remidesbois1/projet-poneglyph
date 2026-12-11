@@ -241,7 +241,7 @@ def benchmark(source, split, output, maximum=None):
     strict = [{**s, "prediction": s["raw_prediction"].strip()} for s in samples]
     metrics["strict_raw_text"] = core.compute_text_metrics(strict)
     payload = core.save_benchmark(output, metrics, samples)
-    payload.update(model_id=BASE_ID if source == BASE_ID else "Remidesbois/LightOnOCR-3-Poneglyph", weights_source=source)
+    payload.update(model_id=BASE_ID if source == BASE_ID else "Remidesbois/poneglyph-lightonocr3-bubble-fr", weights_source=source)
     atomic_json(output, payload)
     return metrics, samples
 
@@ -344,7 +344,7 @@ Output: its text, with case, accents and punctuation preserved. Use the official
 **empty transcription prompt** (image only) and `enable_thinking=False`.
 
 For full-page detection and bounding boxes, use
-[LightOnOCR-3-Poneglyph-bbox](https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph-bbox).
+[LightOnOCR-3-Poneglyph-bbox](https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr).
 
 ## Evaluation
 
@@ -382,7 +382,7 @@ import torch
 from PIL import Image
 from transformers import AutoProcessor, AutoModelForImageTextToText
 
-model_id = "Remidesbois/LightOnOCR-3-Poneglyph"
+model_id = "Remidesbois/poneglyph-lightonocr3-bubble-fr"
 processor = AutoProcessor.from_pretrained(model_id)
 model = AutoModelForImageTextToText.from_pretrained(
     model_id, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa"

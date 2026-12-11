@@ -87,7 +87,7 @@ Optional env:
 
 ```text
 HF_TOKEN
-HF_REPO=Remidesbois/surya-ocr-2-poneglyph-bbox
+HF_REPO=Remidesbois/poneglyph-surya-ocr2-page-fr
 SURYA_BBOX_PROFILE=auto
 SURYA_BBOX_TRAIN_BATCH=4
 SURYA_BBOX_EVAL_BATCH=2
@@ -264,7 +264,7 @@ latency includes preprocessing and generation, synchronizes CUDA, and includes
 first-use kernel overhead; it is not a warm-kernel-only throughput claim.
 
 The same held-out pages are then evaluated with
-`Remidesbois/LightonOCR-2-1b-poneglyph-bbox`, and the comparison is saved in
+`Remidesbois/poneglyph-lightonocr2-1b-page-fr`, and the comparison is saved in
 `comparison_lighton_bbox.json` for the generated Hugging Face README.
 
 ## Local Inference

@@ -20,6 +20,6 @@ Pinned revision: `671cfe63672286ccfe629079a8d57f7ed967f3d5`
 - Samples: 166
 - Hardware: NVIDIA GeForce RTX 5090 32 GB
 - Protocol: Full-page multimodal generation of one exact text zone per line as Texte exact [x1,y1,x2,y2], with normalized integer coordinates in [0,1000]; OCR text and bbox localization scored jointly on the held-out page split.
-- Evidence: https://huggingface.co/Remidesbois/surya-ocr-2-poneglyph-bbox/blob/671cfe63672286ccfe629079a8d57f7ed967f3d5/benchmark_surya_bbox.json
+- Evidence: https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-page-fr/blob/671cfe63672286ccfe629079a8d57f7ed967f3d5/benchmark_surya_bbox.json
 
 > Generated from `shared/model-registry.json`; update the registry and rerun `node scripts/render-model-registry.mjs`.

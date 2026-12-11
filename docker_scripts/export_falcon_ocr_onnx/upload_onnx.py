@@ -11,7 +11,7 @@ from huggingface_hub import HfApi
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--directory", type=Path, required=True)
-parser.add_argument("--repo-id", default="Remidesbois/Falcon-OCR-Poneglyph")
+parser.add_argument("--repo-id", default="Remidesbois/poneglyph-falcon-ocr-bubble-fr")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 load_dotenv(root / ".env")

@@ -40,7 +40,7 @@ TEST_JSONL = DATASET_DIR / "test" / "metadata.jsonl"
 BBOX_PATTERN = re.compile(r"(.+?)\s*\[(\d+),(\d+),(\d+),(\d+)\]")
 IOU_THRESHOLDS = [0.3, 0.5, 0.75, 0.9]
 
-MODEL_ID = "Remidesbois/LightonOCR-2-1b-poneglyph-bbox"
+MODEL_ID = "Remidesbois/poneglyph-lightonocr2-1b-page-fr"
 
 GEMMA_API_KEY = os.environ.get("GEMMA_API_KEY", "")
 if not GEMMA_API_KEY:

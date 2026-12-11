@@ -1,6 +1,6 @@
 # Indra OCR pour les bulles
 
-Ce document décrit l'évaluation d'[Indra OCR](https://huggingface.co/datalab-to/indra-ocr) (Datalab, tag `v1.1.0`) sur les bulles de One Piece, le fine-tuning de ses deux réseaux, puis leur intégration comme OCR par défaut du navigateur. Le modèle publié est [`Remidesbois/indra-ocr-poneglyph-bubble`](https://huggingface.co/Remidesbois/indra-ocr-poneglyph-bubble) (révision `fea60b5`). Le code de l'évaluation et de l'entraînement est dans [`docker_scripts/eval_indra_ocr`](../docker_scripts/eval_indra_ocr/README.md).
+Ce document décrit l'évaluation d'[Indra OCR](https://huggingface.co/datalab-to/indra-ocr) (Datalab, tag `v1.1.0`) sur les bulles de One Piece, le fine-tuning de ses deux réseaux, puis leur intégration comme OCR par défaut du navigateur. Le modèle publié est [`Remidesbois/poneglyph-indra-ocr-bubble-fr`](https://huggingface.co/Remidesbois/poneglyph-indra-ocr-bubble-fr) (révision `fea60b5`). Le code de l'évaluation et de l'entraînement est dans [`docker_scripts/eval_indra_ocr`](../docker_scripts/eval_indra_ocr/README.md).
 
 Indra lit les pages avec deux petits réseaux convolutifs en ONNX : `det.onnx` (90 k paramètres, 390 Ko) détecte les lignes, `rec.onnx` (1,25 M paramètres, 5 Mo) les lit avec un décodage CTC. Ses autres modèles (orientation, mise en page, ordre de lecture, autres écritures, modèles de langue) ne servent pas pour une bulle déjà isolée.
 

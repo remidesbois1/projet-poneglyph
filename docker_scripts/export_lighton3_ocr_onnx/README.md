@@ -3,8 +3,8 @@
 La variante pour les bulles et son protocole distinct sont documentés dans [BUBBLE.md](BUBBLE.md).
 
 Export du checkpoint **111**, retenu exclusivement sur le CER de validation.
-Modèle natif : [Remidesbois/LightOnOCR-3-Poneglyph-bbox](https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph-bbox).
-Artefacts ONNX : [révision b3ae1dac](https://huggingface.co/Remidesbois/LightOnOCR-3-Poneglyph-bbox/tree/b3ae1dac8ae48a0f43a7b78dcc7aa8d48b97a63d/onnx), épinglée dans l'application après renommage ; poids inchangés.
+Modèle natif : [Remidesbois/poneglyph-lightonocr3-page-fr](https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr).
+Artefacts ONNX : [révision b3ae1dac](https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr/tree/b3ae1dac8ae48a0f43a7b78dcc7aa8d48b97a63d/onnx), épinglée dans l'application après renommage ; poids inchangés.
 SHA-256 BF16 : `3e7f25dbbdd87a0f1896af27aad5ee07f66364a24da4151d14ef6d125a98d14b`.
 
 ## Reproduire

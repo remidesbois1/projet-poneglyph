@@ -10,7 +10,7 @@ OUTPUT_DIR = TEST_DIR / "output"
 load_dotenv(FINETUNE_DIR / ".env")
 
 HF_TOKEN = os.getenv("HF_TOKEN")
-REPO_ID = os.getenv("HF_REPO", "Remidesbois/LightonOCR-2-1b-poneglyph-bbox")
+REPO_ID = os.getenv("HF_REPO", "Remidesbois/poneglyph-lightonocr2-1b-page-fr")
 
 if not HF_TOKEN:
     print("HF_TOKEN not found in .env")

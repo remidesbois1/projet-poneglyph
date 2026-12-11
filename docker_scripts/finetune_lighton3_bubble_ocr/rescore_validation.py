@@ -26,7 +26,7 @@ def rescore(directory):
     corrected = directory / "exported_validation_corrected.json"
     train.core.save_benchmark(corrected, metrics, samples)
     new_payload = json.loads(corrected.read_text(encoding="utf-8"))
-    new_payload.update(model_id="Remidesbois/LightOnOCR-3-Poneglyph", weights_source=payload.get("weights_source", str(directory / "final_merged")),
+    new_payload.update(model_id="Remidesbois/poneglyph-lightonocr3-bubble-fr", weights_source=payload.get("weights_source", str(directory / "final_merged")),
         rescored_from=source.name, inference_reused=True, no_labels_modified=True)
     atomic_json(corrected, new_payload)
     verification_path = directory / "model_verification.json"

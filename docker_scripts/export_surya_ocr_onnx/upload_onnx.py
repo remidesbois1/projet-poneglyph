@@ -42,6 +42,6 @@ def publish(directory, repo_id):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--repo-id", default="Remidesbois/surya-bubble-ocr-poneglyph")
+    parser.add_argument("--repo-id", default="Remidesbois/poneglyph-surya-ocr2-bubble-fr")
     args = parser.parse_args()
     publish(args.directory, args.repo_id)

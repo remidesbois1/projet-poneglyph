@@ -27,7 +27,7 @@ from common_training.artifacts import standard_pipeline_summary, write_json
 from common_training.env import env_bool, training_job_id, training_provider
 from common_training.provider import provider_from_env
 
-DEFAULT_HF_REPO = "Remidesbois/surya-ocr-2-poneglyph-bbox"
+DEFAULT_HF_REPO = "Remidesbois/poneglyph-surya-ocr2-page-fr"
 
 
 def parse_args():

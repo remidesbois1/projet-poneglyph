@@ -6,7 +6,7 @@ import { FalconFusedDecoder } from './falconFusedDecoder';
 import falconDecodeWeights from './falconDecodeWeights.json';
 
 export const FALCON_MODEL_BASE = process.env.NEXT_PUBLIC_FALCON_MODEL_BASE ||
-    'https://huggingface.co/Remidesbois/Falcon-OCR-Poneglyph/resolve/abd33103ab9fef627d89ef430e1ecb1c15fb7194/onnx';
+    'https://huggingface.co/Remidesbois/poneglyph-falcon-ocr-bubble-fr/resolve/abd33103ab9fef627d89ef430e1ecb1c15fb7194/onnx';
 
 const FALCON_LARGEST_WEIGHT = 65536 * 768 * 2;
 export function canUseFalconFused(manifest, device) {

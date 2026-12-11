@@ -119,7 +119,7 @@ def export_model(args):
     manifest = {
         "name": "ppocrv6-one-piece-bubble-line-rec-onnx",
         "base_model": "PaddlePaddle/PP-OCRv6_medium_rec_safetensors",
-        "source_model": "Remidesbois/pp-ocrv6-one-piece-bubble-line-rec",
+        "source_model": "Remidesbois/poneglyph-ppocrv6-small-line-rec-fr",
         "recognizer_onnx": args.onnx_name,
         "input_name": "pixel_values",
         "output_name": "logits",

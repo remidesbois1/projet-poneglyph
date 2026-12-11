@@ -6,7 +6,7 @@ import { downloadModel } from './modelDownload';
 import { SuryaFusedDecoder } from './suryaFusedDecoder';
 
 export const SURYA_MODEL_BASE = process.env.NEXT_PUBLIC_SURYA_MODEL_BASE ||
-    'https://huggingface.co/Remidesbois/surya-bubble-ocr-poneglyph/resolve/24a589633c9c4b57663bfc019b132f11b45f9eb8/onnx';
+    'https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr/resolve/24a589633c9c4b57663bfc019b132f11b45f9eb8/onnx';
 const SURYA_SOURCE_SHA256 = '8fa50e74b2ae134e5a8f0269cee2f8a41cfd586096bb8891eb1f3bd676b1dca7';
 
 export class SuryaWebGPU {

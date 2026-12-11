@@ -11,7 +11,7 @@ Ce répertoire contient les scripts nécessaires pour fine-tuner LightOnOCR-2-1B
    - `SUPABASE_URL`
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `HF_TOKEN`
-   - `HF_REPO` (ex: `Remidesbois/lighton-ocr-2-1b-poneglyph`)
+   - `HF_REPO` (ex: `Remidesbois/poneglyph-lightonocr2-1b-bubble-fr`)
 
 ## Utilisation
 

@@ -26,7 +26,7 @@ def same_training_identity(saved, current):
 class Config:
     dataset_dir: str = "/workspace/falcon_dataset"
     output_dir: str = "/workspace/outputs_falcon_ocr"
-    repo_id: str = "Remidesbois/Falcon-OCR-Poneglyph"
+    repo_id: str = "Remidesbois/poneglyph-falcon-ocr-bubble-fr"
     revision: str = BASE_REVISION
     seed: int = 42
     epochs: int = 8

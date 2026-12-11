@@ -1634,7 +1634,7 @@ def run_final_lighton_benchmark(model, processor, test_dataset):
     )
     save_benchmark(
         FINAL_DIR / "benchmark_lighton_bbox.json",
-        os.getenv("HF_REPO", "Remidesbois/LightonOCR-2-1b-poneglyph-bbox"),
+        os.getenv("HF_REPO", "Remidesbois/poneglyph-lightonocr2-1b-page-fr"),
         metrics,
         results,
     )
