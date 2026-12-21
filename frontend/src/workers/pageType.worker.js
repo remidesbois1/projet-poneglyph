@@ -54,12 +54,17 @@ async function imageToTensor(blob) {
         const resizedWidth = Math.round(image.width * scale);
         const resizedHeight = Math.round(image.height * scale);
         const resized = new OffscreenCanvas(resizedWidth, resizedHeight);
-        resized.getContext('2d', { willReadFrequently: true }).drawImage(image, 0, 0, resizedWidth, resizedHeight);
+        const resizedContext = resized.getContext('2d');
+        resizedContext.imageSmoothingEnabled = true;
+        resizedContext.imageSmoothingQuality = 'high';
+        resizedContext.drawImage(image, 0, 0, resizedWidth, resizedHeight);
 
         const crop = new OffscreenCanvas(IMAGE_SIZE, IMAGE_SIZE);
         const left = Math.floor((resizedWidth - IMAGE_SIZE) / 2);
         const top = Math.floor((resizedHeight - IMAGE_SIZE) / 2);
-        const cropContext = crop.getContext('2d', { willReadFrequently: true });
+        const cropContext = crop.getContext('2d');
+        cropContext.imageSmoothingEnabled = true;
+        cropContext.imageSmoothingQuality = 'high';
         cropContext.drawImage(resized, left, top, IMAGE_SIZE, IMAGE_SIZE, 0, 0, IMAGE_SIZE, IMAGE_SIZE);
 
         const pixels = cropContext.getImageData(0, 0, IMAGE_SIZE, IMAGE_SIZE).data;

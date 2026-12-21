@@ -5,7 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useManga } from '@/context/MangaContext';
 import { getTomes, uploadPageToR2, batchCreatePages } from '@/lib/api';
 import { analyzeVolumeSummary } from '@/lib/geminiClient';
-import { buildPageTypeImportPlan, markDoublePageSpreads } from '@/lib/pageTypeSlicing';
+import { ANNEXE_AUTO_DELETE_THRESHOLD, buildPageTypeImportPlan, markDoublePageSpreads } from '@/lib/pageTypeSlicing';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -681,7 +681,7 @@ export default function UploadTomePage() {
                                 <CheckCircle2 className="h-4 w-4 text-emerald-300" />
                                 <AlertDescription className="text-sm text-slate-200">
                                     {autoRemovedAnnexes.length > 0 && (
-                                        <span>{autoRemovedAnnexes.length} annexe(s) supprimée(s) automatiquement (confiance &gt; 90 %). </span>
+                                        <span>{autoRemovedAnnexes.length} annexe(s) supprimée(s) automatiquement (confiance &gt; {Math.round(ANNEXE_AUTO_DELETE_THRESHOLD * 100)} %). </span>
                                     )}
                                     {detectedSummaryPage && (
                                         <span>Sommaire détecté à la page {detectedSummaryPage.index + 1}, envoyé à Gemini. </span>
