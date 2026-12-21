@@ -8,7 +8,7 @@ function makePage(position, { double = false, width, height = 1200, pageType } =
         index: position - 1,
         width: width ?? (double ? 1600 : 800),
         height,
-        pageType: pageType ? { label: pageType, confidence: 0.99 } : null,
+        pageType: pageType ? { label: pageType, confidence: 0.995 } : null,
     };
 }
 
