@@ -68,9 +68,10 @@ async function validateBubbleGeometryForPage(pageId, geometry, {
     .from('pages')
     .select('url_image')
     .eq('id', pageId)
-    .single();
+    .maybeSingle();
 
-  if (error || !page?.url_image) {
+  if (error) throw error;
+  if (!page?.url_image) {
     throw new BubbleGeometryError('Page introuvable.', 404);
   }
 

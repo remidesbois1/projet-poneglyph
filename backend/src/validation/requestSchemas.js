@@ -110,12 +110,24 @@ const idParamsSchema = z.object({ id: positiveIdSchema }).strict();
 const pageIdParamsSchema = z.object({ pageId: positiveIdSchema }).strict();
 const chapterIdParamsSchema = z.object({ chapterId: positiveIdSchema }).strict();
 
+const tomeIdParamsSchema = z.object({ tomeId: positiveIdSchema }).strict();
+
+// The frontend adds the current manga slug to every API request: read routes ignore unknown parameters.
+const mangaQuerySchema = z.object({ manga: mangaSlugSchema.optional() });
+const requiredMangaQuerySchema = z.object({ manga: mangaSlugSchema });
+const chapterPagesQuerySchema = z.object({ id_chapitre: positiveIdSchema });
+const userBubblesQuerySchema = z.object({
+  page: pageSchema,
+  limit: limitSchema(100, 10),
+  manga: mangaSlugSchema.optional(),
+});
+const pageStatusSchema = z.object({
+  statut: z.enum(['not_started', 'in_progress', 'pending_review', 'completed']),
+}).strict();
+
 const pendingBubblesQuerySchema = z.object({
   page: pageSchema,
   limit: limitSchema(100, 5),
-  // The frontend adds the current manga slug to every API request.
-  // Pending bubbles are global, so accept the context parameter without
-  // using it as a filter.
   manga: mangaSlugSchema.optional(),
 }).strict();
 
@@ -269,16 +281,22 @@ module.exports = {
   bubbleGeometrySchema,
   bubbleUpdateSchema,
   chapterIdParamsSchema,
+  chapterPagesQuerySchema,
   chapterUploadBodySchema,
   f2llmSearchBodySchema,
   idParamsSchema,
+  mangaQuerySchema,
   moderationCommentSchema,
   ocrSearchBodySchema,
   pageIdParamsSchema,
+  pageStatusSchema,
   pendingBubblesQuerySchema,
   positiveIdSchema,
   reorderBubblesSchema,
+  requiredMangaQuerySchema,
   searchContextQuerySchema,
   searchQuerySchema,
+  tomeIdParamsSchema,
+  userBubblesQuerySchema,
   validateRequest,
 };

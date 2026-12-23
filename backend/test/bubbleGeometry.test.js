@@ -34,7 +34,7 @@ function pageClient(result) {
   const query = {
     select() { return query; },
     eq() { return query; },
-    single() { return Promise.resolve(result); },
+    maybeSingle() { return Promise.resolve(result); },
   };
   return { from(table) { assert.equal(table, 'pages'); return query; } };
 }
@@ -66,9 +66,16 @@ test('page-aware geometry validation distinguishes missing and unreadable images
   clearBubbleGeometryCache();
   await assert.rejects(
     validateBubbleGeometryForPage(999, { x: 0, y: 0, w: 1, h: 1 }, {
-      supabaseClient: pageClient({ data: null, error: { message: 'missing' } }),
+      supabaseClient: pageClient({ data: null, error: null }),
     }),
     (error) => error instanceof BubbleGeometryError && error.statusCode === 404
+  );
+  await assert.rejects(
+    validateBubbleGeometryForPage(999, { x: 0, y: 0, w: 1, h: 1 }, {
+      supabaseClient: pageClient({ data: null, error: new Error('database down') }),
+    }),
+    /database down/,
+    'an outage must not look like a missing page'
   );
 
   await assert.rejects(
