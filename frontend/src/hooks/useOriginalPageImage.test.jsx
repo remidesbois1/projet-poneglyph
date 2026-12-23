@@ -2,12 +2,12 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import { vi, it, expect, beforeEach, afterEach } from "vitest";
 import { useOriginalPageImage } from "./useOriginalPageImage";
 import { fetchOriginalPageImage } from "@/lib/pageImageClient";
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({ session: { access_token: "test-session" } }),
-}));
+const auth = vi.hoisted(() => ({ session: null }));
+vi.mock("@/context/AuthContext", () => ({ useAuth: () => auth }));
 vi.mock("@/lib/pageImageClient", () => ({ fetchOriginalPageImage: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.session = { access_token: "test-session", user: { id: "modo" } };
   URL.createObjectURL = vi.fn(() => "blob:original");
   URL.revokeObjectURL = vi.fn();
 });
@@ -63,4 +63,15 @@ it("ignores responses from a previous page", async () => {
   await waitFor(() => expect(result.current.url).toBe("blob:original"));
   await act(async () => resolveFirst(new Blob(["stale"])));
   expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+});
+it("keeps the displayed image when the token is renewed", async () => {
+  fetchOriginalPageImage.mockResolvedValue(new Blob(["image"]));
+  const { result, rerender } = renderHook(() => useOriginalPageImage(42));
+  await waitFor(() => expect(result.current.url).toBe("blob:original"));
+  auth.session = { access_token: "renewed", user: { id: "modo" } };
+  rerender();
+  await act(async () => {});
+  expect(result.current.url).toBe("blob:original");
+  expect(fetchOriginalPageImage).toHaveBeenCalledOnce();
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
 });

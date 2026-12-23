@@ -10,22 +10,25 @@ import { Loader2, PlusCircle, Book } from "lucide-react";
 const AddTomeForm = ({ onTomeAdded }) => {
     const { mangaSlug } = useManga();
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [feedback, setFeedback] = useState(null);
 
     const handleSubmit = async (event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         setIsSubmitting(true);
+        setFeedback(null);
 
-        const formData = new FormData(event.target);
+        const formData = new FormData(form);
         const numero = formData.get('numero');
         const titre = formData.get('titre');
 
         try {
             await createTome({ numero, titre }, mangaSlug);
-            event.target.reset();
-            if (onTomeAdded) onTomeAdded();
+            form.reset();
+            setFeedback({ type: 'success', message: `Tome ${numero} créé. Vous pouvez y importer des chapitres.` });
+            onTomeAdded?.();
         } catch (error) {
-            const errorMessage = error.response?.data?.error || "Une erreur est survenue.";
-            alert(errorMessage);
+            setFeedback({ type: 'error', message: error.response?.data?.error || "Le tome n’a pas pu être créé. Réessayez." });
         } finally {
             setIsSubmitting(false);
         }
@@ -41,7 +44,7 @@ const AddTomeForm = ({ onTomeAdded }) => {
                     <Book className="h-4 w-4 text-[#8dbbff]" />
                 </div>
                 <div>
-                    <h3 className="font-semibold leading-tight text-white">Nouveau Tome</h3>
+                    <h3 className="font-semibold leading-tight text-white">Nouveau tome</h3>
                     <p className="text-xs text-slate-400">Créez un volume pour vos chapitres.</p>
                 </div>
             </div>
@@ -57,6 +60,15 @@ const AddTomeForm = ({ onTomeAdded }) => {
                 </div>
             </div>
 
+            {feedback && (
+                <p
+                    role={feedback.type === 'error' ? 'alert' : 'status'}
+                    className={`mt-4 text-sm ${feedback.type === 'error' ? 'text-rose-200' : 'text-emerald-200'}`}
+                >
+                    {feedback.message}
+                </p>
+            )}
+
             <div className="mt-5 flex justify-end">
                 <Button
                     type="submit"
@@ -64,9 +76,9 @@ const AddTomeForm = ({ onTomeAdded }) => {
                     className="bg-[#3d86ff] hover:bg-[#2f73dc]"
                 >
                     {isSubmitting ? (
-                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Création...</>
+                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Création…</>
                     ) : (
-                        <><PlusCircle className="mr-2 h-4 w-4" /> Créer le Tome</>
+                        <><PlusCircle className="mr-2 h-4 w-4" /> Créer le tome</>
                     )}
                 </Button>
             </div>

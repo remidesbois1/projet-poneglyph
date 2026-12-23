@@ -15,27 +15,33 @@ const ModerationCommentModal = ({ isOpen, onClose, onSubmit, title, description,
     const [comment, setComment] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    const [error, setError] = useState('');
+
+    const close = () => {
+        setComment('');
+        setError('');
+        onClose();
+    };
+    // Only « Annuler » may throw away a written reason.
+    const keepDraft = (event) => { if (comment.trim()) event.preventDefault(); };
+
     const handleSubmit = async () => {
-        if (!comment.trim()) {
-            alert("Veuillez laisser un commentaire pour expliquer le refus.");
-            return;
-        }
         setIsSubmitting(true);
+        setError('');
         try {
-            await onSubmit(comment);
-            setComment('');
-            onClose();
-        } catch (error) {
-            console.error("Erreur lors de la soumission du commentaire:", error);
-            alert("Une erreur est survenue.");
+            await onSubmit(comment.trim());
+            close();
+        } catch (failure) {
+            console.error("Erreur lors de la soumission du commentaire:", failure);
+            setError(failure?.response?.data?.error || 'Le refus n’a pas pu être enregistré. Votre commentaire est conservé.');
         } finally {
             setIsSubmitting(false);
         }
     };
 
     return (
-        <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
-            <DialogContent className="sm:max-w-md">
+        <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && close()}>
+            <DialogContent className="sm:max-w-md" onEscapeKeyDown={keepDraft} onInteractOutside={keepDraft}>
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <MessageSquare className="h-5 w-5 text-red-500" />
@@ -58,12 +64,13 @@ const ModerationCommentModal = ({ isOpen, onClose, onSubmit, title, description,
                             className="min-h-[120px] resize-none"
                             autoFocus
                         />
+                        {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
                     </div>
                 </div>
                 <DialogFooter>
                     <Button
                         variant="ghost"
-                        onClick={onClose}
+                        onClick={close}
                         disabled={isSubmitting}
                     >
                         Annuler

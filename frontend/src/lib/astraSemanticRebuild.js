@@ -115,7 +115,7 @@ export async function runAstraSemanticRebuild({
                 const rebuilt = await rebuildPage({ id_page: page.id, description }, mangaSlug);
                 cache.remove(page.id);
                 const usedUserKey = rebuilt?.data?.gemini_key_source === 'user';
-                if (usedUserKey) report({}, `Gemini page ${page.id} : repli sur la clé personnelle du profil.`);
+                if (usedUserKey) report({}, `Gemini page ${page.id} : repli sur votre clé personnelle.`);
                 report({
                     saved: progress.saved + 1, completed: progress.completed + 1,
                     geminiUserKeyPages: progress.geminiUserKeyPages + (usedUserKey ? 1 : 0),

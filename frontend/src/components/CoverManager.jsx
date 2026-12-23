@@ -9,29 +9,22 @@ import { Button } from '@/components/ui/button';
 
 const CoverManager = () => {
     const { mangaSlug } = useManga();
-    const [loading, setLoading] = useState(true);
-    const [data, setData] = useState(null);
-    const [loadError, setLoadError] = useState(null);
+    const [refreshing, setRefreshing] = useState(false);
+    const [result, setResult] = useState({ slug: null, data: null, error: null });
     const [uploading, setUploading] = useState(null);
     const requestGenerationRef = useRef(0);
 
-    const fetchCovers = useCallback(async () => {
+    const fetchCovers = useCallback(() => {
         const requestId = ++requestGenerationRef.current;
-        try {
-            setLoading(true);
-            setLoadError(null);
-            const res = await getCovers(mangaSlug);
-            if (requestId !== requestGenerationRef.current) return false;
-            setData(res.data);
-            return true;
-        } catch (error) {
-            if (requestId !== requestGenerationRef.current) return false;
-            setData(null);
-            setLoadError(error?.response?.data?.error || error?.message || 'Impossible de charger les couvertures.');
-            return false;
-        } finally {
-            if (requestId === requestGenerationRef.current) setLoading(false);
-        }
+        const applyIfCurrent = (next) => {
+            if (requestId !== requestGenerationRef.current) return;
+            setResult({ slug: mangaSlug, data: null, error: null, ...next });
+            setRefreshing(false);
+        };
+        return getCovers(mangaSlug).then(
+            (response) => applyIfCurrent({ data: response.data }),
+            (error) => applyIfCurrent({ error: error?.response?.data?.error || error?.message || 'Impossible de charger les couvertures.' }),
+        );
     }, [mangaSlug]);
 
     useEffect(() => {
@@ -43,6 +36,11 @@ const CoverManager = () => {
         };
     }, [fetchCovers, mangaSlug]);
 
+    const refreshCovers = () => {
+        setRefreshing(true);
+        return fetchCovers();
+    };
+
     const handleUpload = async (type, id, file) => {
         if (!file) return;
         const formData = new FormData();
@@ -53,7 +51,7 @@ const CoverManager = () => {
         try {
             setUploading(id);
             await uploadCover(formData);
-            await fetchCovers();
+            await refreshCovers();
         } catch (error) {
             console.error("Upload failed:", error);
             alert("Erreur lors de l'upload.");
@@ -62,7 +60,8 @@ const CoverManager = () => {
         }
     };
 
-    if (loading) {
+    const { data, error: loadError } = result;
+    if (refreshing || result.slug !== mangaSlug) {
         return (
             <div className="flex justify-center py-20">
                 <Loader2 className="h-8 w-8 animate-spin text-[#8dbbff]" />
@@ -76,7 +75,7 @@ const CoverManager = () => {
                 <AlertCircle className="h-8 w-8 text-red-300" />
                 <h3 className="mt-3 font-semibold">Couvertures indisponibles</h3>
                 <p className="mt-2 max-w-md text-sm text-slate-300">{loadError || 'Aucune donnée de couverture disponible.'}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => void fetchCovers()} className="mt-4 border-white/15 bg-white/10 text-white hover:bg-white/15 hover:text-white">
+                <Button type="button" variant="outline" size="sm" onClick={() => void refreshCovers()} className="mt-4 border-white/15 bg-white/10 text-white hover:bg-white/15 hover:text-white">
                     <RefreshCcw className="mr-2 h-4 w-4" />
                     Réessayer
                 </Button>
@@ -159,6 +158,7 @@ function CoverTile({ src, alt, large, onUpload, uploading }) {
     return (
         <div className={`group relative ${size} shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#040d18]`}>
             {src ? (
+                // eslint-disable-next-line @next/next/no-img-element
                 <img src={getCoverThumbnailUrl(src, large ? 512 : 360)} alt={alt} className="h-full w-full object-cover" />
             ) : (
                 <div className="flex h-full w-full items-center justify-center text-slate-600">

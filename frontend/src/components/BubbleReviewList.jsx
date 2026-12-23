@@ -1,124 +1,133 @@
-import BulkValidationDialog from "@/components/moderation/BulkValidationDialog";
-import React, { useState, useEffect, useCallback } from "react";
-import { useAuth } from "@/context/AuthContext";
-
-import { useUserProfile } from "@/hooks/useUserProfile";
+import React, { useEffect, useState } from "react";
 import {
-  getPendingBubbles,
-  validateBubble,
-  rejectBubble,
-  validateAllBubbles,
-} from "@/lib/api";
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import { toast } from "sonner";
+import BulkValidationDialog from "@/components/moderation/BulkValidationDialog";
 import styles from "@/components/moderation/Review.module.css";
-import BubbleReviewItem from "./BubbleReviewItem";
-import ValidationForm from "./ValidationForm";
-import ModerationCommentModal from "./ModerationCommentModal";
-
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-
-import {
-  CheckCircle2,
-  AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/context/AuthContext";
+import { useManga } from "@/context/MangaContext";
+import { useUserProfile } from "@/hooks/useUserProfile";
+import { getBubblesToReview, validateBubblesOfManga } from "@/lib/adminApi";
+import { rejectBubble, validateBubble } from "@/lib/api";
+import BubbleReviewItem from "./BubbleReviewItem";
+import ModerationCommentModal from "./ModerationCommentModal";
+import ValidationForm from "./ValidationForm";
 
 const RESULTS_PER_PAGE = 5;
 
-const BubbleReviewList = () => {
-  const { session } = useAuth();
-  const { profile } = useUserProfile();
-
-  const [pendingBubbles, setPendingBubbles] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+function BubbleQueue({ userId, mangaSlug, mangaTitle, isAdmin }) {
+  const [request, setRequest] = useState({ page: 1 });
+  const [result, setResult] = useState({
+    request: null,
+    bubbles: [],
+    totalCount: 0,
+    error: null,
+  });
   const [confirmationCount, setConfirmationCount] = useState(null);
-  const [savingAll, setSavingAll] = useState(false);
-
   const [editingBubble, setEditingBubble] = useState(null);
+  const [rejectingId, setRejectingId] = useState(null);
 
-  const token = session?.access_token;
-  const fetchPending = useCallback(
-    function fetchPending(pageToFetch) {
-      if (!token) return;
-      setIsLoading(true);
-      return getPendingBubbles(pageToFetch, RESULTS_PER_PAGE)
-        .then((response) => {
-          if (!response.data.results.length && pageToFetch > 1) {
-            return fetchPending(pageToFetch - 1);
-          }
-          setPendingBubbles(response.data.results);
-          setTotalCount(response.data.totalCount);
-          setCurrentPage(pageToFetch);
-          setError(null);
-        })
-        .catch((err) => {
-          console.error(err);
-          setError("Impossible de récupérer les propositions.");
-        })
-        .finally(() => setIsLoading(false));
-    },
-    [token],
-  );
+  const loading = result.request !== request;
+  const { bubbles, totalCount } = result;
+  const totalPages = Math.ceil(totalCount / RESULTS_PER_PAGE);
 
   useEffect(() => {
-    fetchPending(1);
-  }, [fetchPending]);
+    if (!userId || !mangaSlug) return undefined;
+    const controller = new AbortController();
+    getBubblesToReview(mangaSlug, request.page, RESULTS_PER_PAGE, {
+      signal: controller.signal,
+    })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        // The last bubble of the last page has just been handled.
+        if (!data.results.length && request.page > 1) {
+          setRequest({ page: request.page - 1 });
+          return;
+        }
+        setResult({
+          request,
+          bubbles: data.results,
+          totalCount: data.totalCount,
+          error: null,
+        });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error(error);
+        setResult((previous) => ({
+          ...previous,
+          request,
+          error: "Impossible de récupérer les propositions.",
+        }));
+      });
+    return () => controller.abort();
+  }, [userId, mangaSlug, request]);
 
-  const [rejectingItem, setRejectingItem] = useState(null);
+  const load = (page) => setRequest({ page });
+  const reload = () => load(request.page);
 
   const handleAction = async (action, id) => {
-    if (!session) return;
-    try {
-      if (action === "validate") {
-        await validateBubble(id);
-        await fetchPending(currentPage);
-      } else if (action === "reject") {
-        setRejectingItem(id);
-      }
-    } catch (err) {
-      alert(`Une erreur est survenue lors de l'action.`);
-      console.error(err);
+    if (action === "reject") {
+      setRejectingId(id);
+      return;
     }
+    try {
+      await validateBubble(id);
+    } catch (error) {
+      console.error(error);
+      toast.error(
+        error.response?.data?.error || "La bulle n’a pas pu être validée.",
+      );
+    }
+    reload();
   };
 
-  const handleConfirmReject = async (comment) => {
-    if (!rejectingItem) return;
-    await rejectBubble(rejectingItem, comment);
-    setRejectingItem(null);
-    fetchPending(currentPage);
+  const handleReject = async (comment) => {
+    await rejectBubble(rejectingId, comment);
+    reload();
   };
 
   const handleValidateAll = async () => {
-    setSavingAll(true);
-    try {
-      await validateAllBubbles();
-      await fetchPending(1);
-    } finally {
-      setSavingAll(false);
-    }
+    const { data } = await validateBubblesOfManga(mangaSlug);
+    const left = (data?.failed || 0) + (data?.skipped || 0);
+    const summary = `${data?.validated ?? 0} bulle(s) publiée(s).`;
+    if (left)
+      toast.warning(summary, {
+        description: `${left} bulle(s) n’ont pas pu être validées.`,
+      });
+    else toast.success(summary);
+    load(1);
   };
 
-  const handleEditSuccess = () => {
-    setEditingBubble(null);
-    fetchPending(currentPage);
-  };
-
-  const totalPages = Math.ceil(totalCount / RESULTS_PER_PAGE);
-
-  if (isLoading && pendingBubbles.length === 0) {
+  if (result.error && !loading) {
     return (
-      <div className="space-y-4">
+      <div
+        role="alert"
+        className="flex items-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 p-4 text-red-200"
+      >
+        <AlertCircle className="h-5 w-5" />
+        {result.error}
+        <Button variant="outline" onClick={reload}>
+          Réessayer
+        </Button>
+      </div>
+    );
+  }
+  if (loading && bubbles.length === 0) {
+    return (
+      <div className="space-y-4" role="status" aria-label="Chargement des bulles">
         {[1, 2, 3].map((i) => (
           <Skeleton key={i} className="h-40 w-full rounded-lg" />
         ))}
@@ -126,30 +135,17 @@ const BubbleReviewList = () => {
     );
   }
 
-  if (error) {
-    return (
-      <div className="bg-red-50 text-red-600 p-4 rounded-lg flex items-center gap-2 border border-red-100">
-        <AlertCircle className="h-5 w-5" />
-        {error}
-        <Button variant="outline" onClick={() => fetchPending(currentPage)}>
-          Réessayer
-        </Button>
-      </div>
-    );
-  }
-
   return (
-    <div className={styles.queue}>
+    <div className={styles.queue} aria-busy={loading}>
       <div className={styles.toolbar}>
         <p className={styles.count}>
-          <strong>{totalCount}</strong> bulles à vérifier
+          <strong>{totalCount}</strong> bulles à vérifier dans « {mangaTitle} »
         </p>
 
-        {profile?.role === "Admin" && totalCount > 0 && (
+        {isAdmin && totalCount > 0 && (
           <Button
             onClick={() => setConfirmationCount(totalCount)}
-            disabled={isLoading || savingAll}
-            variant="default"
+            disabled={loading}
             className={styles.action}
           >
             <CheckCircle2 className="mr-2 h-4 w-4" />
@@ -158,18 +154,19 @@ const BubbleReviewList = () => {
         )}
       </div>
 
-      {pendingBubbles.length === 0 ? (
+      {bubbles.length === 0 ? (
         <p className={styles.empty}>Aucune bulle en attente.</p>
       ) : (
         <div className={styles.scroll}>
           <div className={styles.bubbleQueue}>
-            {pendingBubbles.map((bubble) => (
+            {bubbles.map((bubble) => (
               <BubbleReviewItem
                 key={bubble.id}
                 bubble={bubble}
+                mangaSlug={mangaSlug}
                 onAction={handleAction}
                 onEdit={setEditingBubble}
-                disabled={isLoading}
+                disabled={loading}
               />
             ))}
           </div>
@@ -180,21 +177,19 @@ const BubbleReviewList = () => {
         <div className={styles.pagination}>
           <Button
             variant="outline"
-            onClick={() => fetchPending(currentPage - 1)}
-            disabled={isLoading || currentPage === 1}
+            onClick={() => load(request.page - 1)}
+            disabled={loading || request.page === 1}
             className="w-32"
           >
             <ChevronLeft className="mr-2 h-4 w-4" /> Précédent
           </Button>
-
-          <span className="text-sm font-medium text-slate-600">
-            Page {currentPage} / {totalPages}
+          <span className="text-sm font-medium">
+            Page {request.page} / {totalPages}
           </span>
-
           <Button
             variant="outline"
-            onClick={() => fetchPending(currentPage + 1)}
-            disabled={isLoading || currentPage === totalPages}
+            onClick={() => load(request.page + 1)}
+            disabled={loading || request.page === totalPages}
             className="w-32"
           >
             Suivant <ChevronRight className="ml-2 h-4 w-4" />
@@ -210,37 +205,56 @@ const BubbleReviewList = () => {
           <DialogHeader>
             <DialogTitle>Correction de la proposition</DialogTitle>
           </DialogHeader>
-
           {editingBubble && (
             <ValidationForm
               annotationData={editingBubble}
-              onValidationSuccess={handleEditSuccess}
+              onValidationSuccess={(saved) => {
+                // The form announces the text before the server accepts it.
+                if (saved?.isOptimistic) return;
+                setEditingBubble(null);
+                reload();
+              }}
               onCancel={() => setEditingBubble(null)}
               onReject={(id) => {
                 setEditingBubble(null);
-                setRejectingItem(id);
+                setRejectingId(id);
               }}
             />
           )}
         </DialogContent>
       </Dialog>
       <ModerationCommentModal
-        isOpen={!!rejectingItem}
-        onClose={() => setRejectingItem(null)}
-        onSubmit={handleConfirmReject}
+        isOpen={!!rejectingId}
+        onClose={() => setRejectingId(null)}
+        onSubmit={handleReject}
         title="Refuser cette bulle"
-        description="L'indexeur verra votre commentaire pour s'améliorer."
+        description="L’auteur verra votre commentaire dans « Mes soumissions »."
       />
       {confirmationCount !== null && (
         <BulkValidationDialog
           resource="bulles"
           count={confirmationCount}
+          mangaTitle={mangaTitle}
           onClose={() => setConfirmationCount(null)}
           onConfirm={handleValidateAll}
         />
       )}
     </div>
   );
-};
+}
 
-export default BubbleReviewList;
+export default function BubbleReviewList() {
+  const { session } = useAuth();
+  const { currentManga, mangaSlug } = useManga();
+  const { profile } = useUserProfile();
+  const userId = session?.user?.id;
+  return (
+    <BubbleQueue
+      key={`${userId}:${mangaSlug}`}
+      userId={userId}
+      mangaSlug={mangaSlug}
+      mangaTitle={currentManga?.titre ?? mangaSlug}
+      isAdmin={profile?.role === "Admin"}
+    />
+  );
+}

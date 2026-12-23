@@ -10,22 +10,17 @@ const IpBanManager = () => {
     const [ips, setIps] = useState([]);
     const [newIp, setNewIp] = useState("");
     const [reason, setReason] = useState("");
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState(null);
 
-    const fetchIps = async () => {
-        setLoading(true);
-        try {
-            const response = await getBannedIps();
+    const fetchIps = () => getBannedIps().then(
+        (response) => {
             setIps(response.data);
             setError(null);
-        } catch (err) {
-            setError("Erreur lors du chargement des IPs bannies.");
-        } finally {
-            setLoading(false);
-        }
-    };
+        },
+        () => setError("Erreur lors du chargement des IPs bannies."),
+    ).finally(() => setLoading(false));
 
     useEffect(() => { fetchIps(); }, []);
 
@@ -54,7 +49,7 @@ const IpBanManager = () => {
         try {
             await unbanIp(ip);
             fetchIps();
-        } catch (err) {
+        } catch {
             alert("Erreur lors du débannissement.");
         }
     };

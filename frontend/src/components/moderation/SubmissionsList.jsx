@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { AlertCircle, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, FileText, Inbox, MessageSquareText, RefreshCcw, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useManga } from '@/context/MangaContext';
-import { getMySubmissions } from '@/lib/api';
+import { getRefusedPages } from '@/lib/adminApi';
+import { createBubble, getMySubmissions } from '@/lib/api';
+import { BUBBLE_STATUS_LABELS, UNKNOWN_STATUS_LABEL } from '@/lib/statusLabels';
 import { getPageMiniatureUrl } from '@/lib/utils';
 import reviewStyles from './Review.module.css';
 import styles from './Submissions.module.css';
@@ -13,17 +15,78 @@ import styles from './Submissions.module.css';
 const RESULTS_PER_PAGE = 15;
 const DATE_FORMAT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 const STATUSES = {
-    'Validé': { label: 'Validé', tone: 'approved', Icon: Check },
-    'Rejeté': { label: 'Rejeté', tone: 'rejected', Icon: X },
-    'Proposé': { label: 'En attente', tone: 'pending', Icon: Clock3 },
+    'Validé': { tone: 'approved', Icon: Check },
+    'Rejeté': { tone: 'rejected', Icon: X },
+    'Proposé': { tone: 'pending', Icon: Clock3 },
 };
+const OPEN_PAGE_STATUSES = new Set(['not_started', 'in_progress']);
 
-function SubmissionCard({ submission, mangaSlug }) {
+const zoneKey = (submission) => [submission.pages?.id, submission.x, submission.y, submission.w, submission.h].join(':');
+
+/** A refused bubble is immutable: the corrected text becomes a new proposal at the same place. */
+function ResubmitForm({ submission, onSubmitted, onCancel }) {
+    const [text, setText] = useState(submission.texte_propose || '');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    const submit = async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        setError('');
+        try {
+            const { x, y, w, h, order } = submission;
+            await createBubble({ id_page: submission.pages.id, x, y, w, h, order: order || null, texte_propose: text });
+            onSubmitted();
+        } catch (failure) {
+            setError(failure?.response?.data?.error || 'La correction n’a pas pu être envoyée. Votre texte est conservé.');
+            setSaving(false);
+        }
+    };
+    return (
+        <form onSubmit={submit} className="mb-4 space-y-3">
+            <label className="block text-xs text-slate-300">
+                Texte corrigé
+                <textarea className="mt-1 min-h-20 w-full rounded-md border border-white/15 bg-[#040d18] p-2 text-sm text-slate-100" value={text} onChange={(event) => setText(event.target.value)} />
+            </label>
+            {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+            <div className="flex gap-2">
+                <button type="submit" className={reviewStyles.primary} disabled={saving || !text.trim()}>{saving ? 'Envoi…' : 'Proposer à nouveau'}</button>
+                <button type="button" className={reviewStyles.quiet} disabled={saving} onClick={onCancel}>Annuler</button>
+            </div>
+        </form>
+    );
+}
+
+function RefusedPages({ pages, mangaSlug }) {
+    if (!pages.length) return null;
+    return (
+        <section aria-label="Pages refusées" className="mb-6">
+            <h3 className="mb-3 text-sm font-semibold text-slate-200">Pages à corriger ({pages.length})</h3>
+            <ul className={styles.list}>
+                {pages.map((page) => (
+                    <li key={page.id} className="rounded-xl border border-red-300/20 bg-red-500/5 px-5 py-3">
+                        <p className={styles.locationDetail}>
+                            Tome {page.chapitres?.tomes?.numero ?? '?'} · Chapitre {page.chapitres?.numero ?? '?'} · Page {page.numero_page}
+                        </p>
+                        <p className="my-2 whitespace-pre-wrap text-sm text-slate-100">{page.commentaire_moderation}</p>
+                        <Link href={`/${page.chapitres?.tomes?.mangas?.slug || mangaSlug}/annotate/${page.id}`} prefetch={false} className={styles.pageLink}>
+                            Reprendre la page {page.numero_page}<ArrowUpRight aria-hidden="true" />
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function SubmissionCard({ submission, mangaSlug, alreadyResubmitted, onResubmitted }) {
     const page = submission.pages;
     const chapter = page?.chapitres;
     const volume = chapter?.tomes;
     const manga = volume?.mangas;
-    const status = STATUSES[submission.statut] || { label: 'Statut indisponible', tone: 'unknown', Icon: AlertCircle };
+    const status = STATUSES[submission.statut] || { tone: 'unknown', Icon: AlertCircle };
+    const [correcting, setCorrecting] = useState(false);
+    const canResubmit = status.tone === 'rejected' && !alreadyResubmitted
+        && Number.isFinite(submission.w) && OPEN_PAGE_STATUSES.has(page?.statut);
     const { Icon } = status;
     const preview = getPageMiniatureUrl(page?.id);
     const [failedPreview, setFailedPreview] = useState(null);
@@ -45,7 +108,7 @@ function SubmissionCard({ submission, mangaSlug }) {
                         <span>{manga?.titre || 'Manga inconnu'}</span>
                         <span className={styles.locationDetail}>Tome {volume?.numero ?? '?'} · Chapitre {chapter?.numero ?? '?'} · Page {page?.numero_page ?? '?'}</span>
                     </p>
-                    <span className={styles.status} data-tone={status.tone}><Icon aria-hidden="true" />{status.label}</span>
+                    <span className={styles.status} data-tone={status.tone}><Icon aria-hidden="true" />{BUBBLE_STATUS_LABELS[submission.statut] || UNKNOWN_STATUS_LABEL}</span>
                 </div>
                 <p className={styles.text}>{submission.texte_propose || 'Aucun texte proposé.'}</p>
                 {submission.commentaire_moderation && (
@@ -57,8 +120,14 @@ function SubmissionCard({ submission, mangaSlug }) {
                         </div>
                     </div>
                 )}
+                {correcting && (
+                    <ResubmitForm submission={submission} onCancel={() => setCorrecting(false)} onSubmitted={onResubmitted} />
+                )}
                 <footer className={styles.footer}>
                     {validDate ? <time dateTime={date.toISOString()}>Soumis le {DATE_FORMAT.format(date)}</time> : <span>Date indisponible</span>}
+                    {canResubmit && !correcting && (
+                        <button type="button" className={styles.pageLink} onClick={() => setCorrecting(true)}>Corriger et reproposer</button>
+                    )}
                     {page?.id != null && (
                         <Link href={`/${manga?.slug || mangaSlug}/annotate/${page.id}`} prefetch={false} className={styles.pageLink}>
                             {status.tone === 'rejected' ? 'Reprendre la page' : 'Voir la page'}<ArrowUpRight aria-hidden="true" />
@@ -74,6 +143,7 @@ function SubmissionHistory({ userId, mangaSlug }) {
     const [page, setPage] = useState(1);
     const [refresh, setRefresh] = useState(0);
     const [result, setResult] = useState({ key: null, submissions: [], totalCount: 0, error: null });
+    const [refusedPages, setRefusedPages] = useState([]);
     const requestKey = `${page}:${refresh}`;
     const loading = result.key !== requestKey;
     const totalPages = Math.max(1, Math.ceil(result.totalCount / RESULTS_PER_PAGE));
@@ -96,6 +166,17 @@ function SubmissionHistory({ userId, mangaSlug }) {
             });
         return () => { active = false; };
     }, [userId, mangaSlug, page, requestKey]);
+
+    useEffect(() => {
+        if (!userId || !mangaSlug) return undefined;
+        const controller = new AbortController();
+        getRefusedPages(mangaSlug, { signal: controller.signal })
+            .then(({ data }) => setRefusedPages(data))
+            .catch((error) => { if (!controller.signal.aborted) console.error('Pages refusées indisponibles :', error); });
+        return () => controller.abort();
+    }, [userId, mangaSlug, refresh]);
+
+    const resubmittedZones = new Set(result.submissions.filter((submission) => submission.statut !== 'Rejeté').map(zoneKey));
 
     return (
         <section className={reviewStyles.queue} aria-label="Mes soumissions" aria-busy={loading}>
@@ -132,9 +213,16 @@ function SubmissionHistory({ userId, mangaSlug }) {
                     </div>
                 ) : (
                     <>
+                        <RefusedPages pages={refusedPages} mangaSlug={mangaSlug} />
                         <p role="status" aria-live="polite" className="sr-only">{result.totalCount} contributions, page {page} sur {totalPages}.</p>
                         <ul className={styles.list} aria-label="Historique des soumissions">
-                            {result.submissions.map(submission => <SubmissionCard key={submission.id} submission={submission} mangaSlug={mangaSlug} />)}
+                            {result.submissions.map(submission => (
+                                <SubmissionCard
+                                    key={submission.id} submission={submission} mangaSlug={mangaSlug}
+                                    alreadyResubmitted={resubmittedZones.has(zoneKey(submission))}
+                                    onResubmitted={() => setRefresh((value) => value + 1)}
+                                />
+                            ))}
                         </ul>
                     </>
                 )}

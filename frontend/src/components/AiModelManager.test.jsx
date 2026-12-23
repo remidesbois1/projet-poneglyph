@@ -3,25 +3,26 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-    stats: vi.fn(), models: vi.fn(), describe: vi.fn(), gemini: vi.fn(), voyage: vi.fn(), save: vi.fn(),
+    stats: vi.fn(), models: vi.fn(), describe: vi.fn(), save: vi.fn(),
     original: vi.fn(), session: vi.fn(),
 }));
 vi.mock('@/lib/api', () => ({
-    getAiModels: mocks.models, getEmbeddingStats: mocks.stats, savePageData: mocks.save, generateVoyageEmbedding: mocks.voyage,
-    updateAiModels: vi.fn(), triggerGeminiBackfill: vi.fn(), triggerVoyageBackfill: vi.fn(),
+    getAiModels: mocks.models, getEmbeddingStats: mocks.stats, savePageDescription: mocks.save, updateAiModels: vi.fn(),
 }));
-vi.mock('@/lib/geminiClient', () => ({ generatePageDescription: mocks.describe, generateGeminiEmbedding: mocks.gemini }));
+vi.mock('@/lib/geminiClient', () => ({ generatePageDescription: mocks.describe }));
 vi.mock('@/lib/pageImageClient', () => ({ fetchOriginalPageImage: mocks.original }));
 vi.mock('@/lib/astraSemanticRebuild', () => ({ requireSupabaseSession: mocks.session, getRebuildFailure: error => ({ message: error.message }) }));
 vi.mock('@/lib/aiModelConfig', () => ({ cacheAiModelConfig: vi.fn() }));
 vi.mock('@/components/AstraSemanticRebuild', () => ({ default: ({ onComplete }) => <button onClick={onComplete}>Astra rebuild</button> }));
+vi.mock('@/components/BackfillStatus', () => ({ default: () => null }));
+vi.mock('@/context/MangaContext', () => ({ useManga: () => ({ currentManga: { titre: 'One Piece' } }) }));
 vi.mock('@/components/ModelBenchmarkRegistry', () => ({ default: () => null }));
-vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 
 import AiModelManager from './AiModelManager';
 import { toast } from 'sonner';
 
-describe('legacy Gemini client batch', () => {
+describe('AI administration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.setItem('google_api_key', 'test-google-key');
@@ -29,21 +30,30 @@ describe('legacy Gemini client batch', () => {
         mocks.stats.mockResolvedValue({ data: [{ id: 12, url_image: '/api/pages/12/image', has_description: false, has_voyage: false, has_gemini: false }] });
         mocks.session.mockResolvedValue({ access_token: 'supabase-token' });
         mocks.describe.mockResolvedValue({ data: { content: 'Action visible', metadata: { arc: '', characters: [] } } });
-        mocks.voyage.mockResolvedValue({ data: { embedding: [0.1] } });
-        mocks.gemini.mockResolvedValue([0.2]);
         mocks.save.mockResolvedValue({ data: { success: true } });
     });
 
-    it('sends the authenticated original blob to description and Gemini embedding generation', async () => {
+    it('describes the original image and lets the server build every vector', async () => {
         const blob = new Blob(['original'], { type: 'image/png' });
         mocks.original.mockResolvedValue(blob);
         render(<AiModelManager mangaSlug="one-piece" />);
-        fireEvent.click(await screen.findByRole('button', { name: 'Lancer' }));
-        await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+        fireEvent.click(await screen.findByRole('button', { name: 'Décrire' }));
+        await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
         expect(mocks.original).toHaveBeenCalledWith(12, 'supabase-token');
-        expect(mocks.describe).toHaveBeenCalledWith(blob, 'test-google-key');
-        expect(mocks.gemini).toHaveBeenCalledWith('Action visible', blob, 'test-google-key');
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Lancer' })).toBeEnabled(), { timeout: 3000 });
+        expect(mocks.describe).toHaveBeenCalledWith(blob, 'test-google-key', { seriesTitle: 'One Piece' });
+        expect(mocks.save).toHaveBeenCalledWith(12, { content: 'Action visible', metadata: { arc: '', characters: [] } });
+    });
+
+    it.each([
+        ['a page fails', () => mocks.save.mockRejectedValue(new Error('Réseau')), '0 page(s) décrite(s), 1 en erreur, 1 restante(s)'],
+        ['vectors are missing', () => mocks.save.mockResolvedValue({ data: { missing_embeddings: ['embedding_gemini'] } }), '1 page(s) décrite(s), 1 avec des vecteurs à recalculer'],
+    ])('never reports a full success when %s', async (_, arrange, description) => {
+        mocks.original.mockResolvedValue(new Blob(['original']));
+        arrange();
+        render(<AiModelManager mangaSlug="one-piece" />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Décrire' }));
+        await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Descriptions incomplètes.', { description }));
+        expect(toast.success).not.toHaveBeenCalled();
     });
 
     it('keeps known page stats when completion refresh fails and offers a manual retry', async () => {
@@ -64,7 +74,7 @@ describe('legacy Gemini client batch', () => {
         mocks.stats.mockRejectedValueOnce(new Error('Session Supabase expirée.'));
         render(<AiModelManager mangaSlug="one-piece" />);
         expect(await screen.findByRole('alert')).toHaveTextContent('Session Supabase expirée.');
-        expect(screen.queryByText("Aucune donnée d'embedding trouvée.")).not.toBeInTheDocument();
+        expect(screen.queryByText('Aucune page dans cette série.')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Actualiser les statistiques' }));
         await screen.findByText('Total : 1 pages');
     });

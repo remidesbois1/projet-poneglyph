@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { fetchOriginalPageImage } from "@/lib/pageImageClient";
 
@@ -9,13 +9,19 @@ export function useOriginalPageImage(
   const { session } = useAuth();
   const token = session?.access_token;
   const userId = session?.user?.id;
+  // A renewed token must not reload an image that is already on screen.
+  const tokenRef = useRef(token);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+  const signedIn = Boolean(token);
   const [result, setResult] = useState(null);
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
-    if (!token || !pageId) return;
+    if (!signedIn || !pageId) return;
     const controller = new AbortController();
     let url;
-    fetchOriginalPageImage(pageId, token, {
+    fetchOriginalPageImage(pageId, tokenRef.current, {
       signal: controller.signal,
       thumbnail,
       width,
@@ -24,13 +30,13 @@ export function useOriginalPageImage(
       .then((blob) => {
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setResult({ pageId, token, generation, thumbnail, width, url, error: null });
+        setResult({ pageId, userId, generation, thumbnail, width, url, error: null });
       })
       .catch((error) => {
         if (!controller.signal.aborted)
           setResult({
             pageId,
-            token,
+            userId,
             generation,
             thumbnail,
             width,
@@ -42,10 +48,10 @@ export function useOriginalPageImage(
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [pageId, token, userId, thumbnail, width, generation]);
+  }, [pageId, signedIn, userId, thumbnail, width, generation]);
   const current =
     result?.pageId === pageId &&
-    result?.token === token &&
+    result?.userId === userId &&
     result?.thumbnail === thumbnail &&
     result?.width === width &&
     result?.generation === generation

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { Suspense } from 'react';
-import { DetectionProvider } from '@/context/DetectionContext';
 import BatchOcrManager from '@/components/BatchOcrManager';
 
 function PageSkeleton() {
@@ -17,9 +16,7 @@ function PageSkeleton() {
 export default function BatchOcrPage() {
     return (
         <Suspense fallback={<PageSkeleton />}>
-            <DetectionProvider>
-                <BatchOcrManager />
-            </DetectionProvider>
+            <BatchOcrManager />
         </Suspense>
     );
 }

@@ -21,10 +21,14 @@ import {
     Zap,
     ScrollText,
     ArrowRight,
+    Layers,
 } from "lucide-react";
 
 import { useSearchParams, useParams } from 'next/navigation';
 import Link from 'next/link';
+import { toast } from 'sonner';
+import ConfirmationDialog from '@/components/ConfirmationDialog';
+import { confirmLosingWork } from '@/hooks/useUnsavedWork';
 import { getAllMangas, toggleMangaEnabled } from '@/lib/api';
 import { getCoverThumbnailUrl } from '@/lib/utils';
 
@@ -44,30 +48,47 @@ export default function AdminDashboard() {
     const requestedTab = searchParams.get('tab');
     const currentTab = TABS.some(tab => tab.value === requestedTab) ? requestedTab : 'content';
 
-    const [mangas, setMangas] = useState([]);
-    const [mangasLoading, setMangasLoading] = useState(false);
+    // null until the first load of the tab.
+    const [mangas, setMangas] = useState(null);
     const [togglingId, setTogglingId] = useState(null);
+    const [mangasError, setMangasError] = useState('');
+    const [mangaToHide, setMangaToHide] = useState(null);
+    const [tomesVersion, setTomesVersion] = useState(0);
 
     useEffect(() => {
         if (currentTab === 'mangas') {
-            setMangasLoading(true);
-            getAllMangas().then(({ data }) => setMangas(data || [])).finally(() => setMangasLoading(false));
+            getAllMangas()
+                .then(({ data }) => {
+                    setMangas(data || []);
+                    setMangasError('');
+                })
+                .catch(() => setMangasError('La liste des mangas n’a pas pu être chargée.'));
         }
     }, [currentTab]);
 
-    const handleToggle = async (id) => {
-        setTogglingId(id);
+    const toggleVisibility = async (manga) => {
+        setTogglingId(manga.id);
         try {
-            const { data } = await toggleMangaEnabled(id);
-            setMangas(prev => prev.map(m => m.id === id ? data : m));
-        } catch (e) {
-            console.error("Toggle error:", e);
+            const { data } = await toggleMangaEnabled(manga.id);
+            setMangas(prev => prev.map(m => m.id === manga.id ? data : m));
+            toast.success(data.enabled ? `« ${data.titre} » est visible.` : `« ${data.titre} » est masqué.`);
         } finally {
             setTogglingId(null);
         }
     };
 
+    // Hiding cuts every reader off at once, so only that direction asks first.
+    const handleToggle = (manga) => {
+        if (manga.enabled) {
+            setMangaToHide(manga);
+            return;
+        }
+        toggleVisibility(manga).catch((error) => toast.error(error?.response?.data?.error || 'La visibilité n’a pas été modifiée.'));
+    };
+
     const onTabChange = (val) => {
+        // Leaving a tab unmounts it, along with an upload or a draft in progress.
+        if (!confirmLosingWork()) return;
         const sp = new URLSearchParams(searchParams);
         sp.set('tab', val);
         window.history.pushState(null, '', `?${sp.toString()}`);
@@ -116,15 +137,23 @@ export default function AdminDashboard() {
                 <div className="min-h-0 flex-1 overflow-y-auto pr-1">
                     <TabsContent value="content" className="mt-0 outline-none">
                         <div className="grid gap-5 lg:grid-cols-2">
-                            <AddTomeForm />
-                            <AddChapterForm />
+                            <AddTomeForm onTomeAdded={() => setTomesVersion((version) => version + 1)} />
+                            <AddChapterForm tomesVersion={tomesVersion} />
                         </div>
                         <LauncherCard
                             href={`/${params.mangaSlug}/admin/upload-tome`}
                             icon={Upload}
                             tint="#8dbbff"
-                            title="Upload Tome complet"
+                            title="Importer un tome complet"
                             desc="Importez un CBZ, organisez les pages et assignez-les à des chapitres en flux guidé."
+                            cta="Ouvrir"
+                        />
+                        <LauncherCard
+                            href={`/${params.mangaSlug}/admin/data`}
+                            icon={Layers}
+                            tint="#8dbbff"
+                            title="Explorateur de données"
+                            desc="Parcourez les tomes et les chapitres, renommez-les, renumérotez-les ou supprimez-les."
                             cta="Ouvrir"
                         />
                     </TabsContent>
@@ -132,9 +161,9 @@ export default function AdminDashboard() {
                     <TabsContent value="mangas" className="mt-0 outline-none">
                         <MangaVisibility
                             mangas={mangas}
-                            loading={mangasLoading}
                             togglingId={togglingId}
                             onToggle={handleToggle}
+                            error={mangasError}
                         />
                     </TabsContent>
 
@@ -166,6 +195,19 @@ export default function AdminDashboard() {
                     </TabsContent>
                 </div>
             </Tabs>
+            {mangaToHide && (
+                <ConfirmationDialog
+                    eyebrow="ADMINISTRATION"
+                    title={`Masquer « ${mangaToHide.titre} » ?`}
+                    description="Ce manga disparaîtra immédiatement du site et de la recherche pour tout le monde. Vous pourrez le rendre visible à nouveau ici."
+                    confirmLabel="Masquer le manga"
+                    busyLabel="Masquage en cours…"
+                    errorMessage="La visibilité n’a pas été modifiée."
+                    icon={EyeOff}
+                    onClose={() => setMangaToHide(null)}
+                    onConfirm={() => toggleVisibility(mangaToHide)}
+                />
+            )}
         </div>
     );
 }
@@ -193,13 +235,13 @@ function LauncherCard({ href, icon: Icon, tint, title, desc, cta }) {
     );
 }
 
-function MangaVisibility({ mangas, loading, togglingId, onToggle }) {
+function MangaVisibility({ mangas, togglingId, onToggle, error }) {
     return (
         <div className="rounded-2xl border border-white/10 bg-[#071625]/70 p-5 backdrop-blur-md">
             <div className="mb-4">
                 <h2 className="flex items-center gap-2 font-semibold text-white">
                     <BookOpen className="h-4 w-4 text-[#8dbbff]" />
-                    Visibilité des Mangas
+                    Visibilité des mangas
                 </h2>
                 <p className="mt-1 text-sm text-slate-400">
                     Un manga désactivé est invisible pour les utilisateurs.
@@ -207,10 +249,12 @@ function MangaVisibility({ mangas, loading, togglingId, onToggle }) {
             </div>
 
             <div className="space-y-2">
-                {loading ? (
+                {!mangas && !error ? (
                     <div className="flex justify-center py-10">
                         <div className="h-7 w-7 animate-spin border-2 border-white/15 border-t-[#8dbbff] rounded-full" />
                     </div>
+                ) : !mangas ? (
+                    <p role="alert" className="py-10 text-center text-sm text-red-200">{error}</p>
                 ) : mangas.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-white/12 py-10 text-center text-sm text-slate-400">
                         Aucun manga trouvé.
@@ -245,7 +289,8 @@ function MangaVisibility({ mangas, loading, togglingId, onToggle }) {
                                 <Switch
                                     checked={manga.enabled}
                                     disabled={togglingId === manga.id}
-                                    onCheckedChange={() => onToggle(manga.id)}
+                                    onCheckedChange={() => onToggle(manga)}
+                                    aria-label={`Visibilité de ${manga.titre}`}
                                 />
                             </div>
                         </div>

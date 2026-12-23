@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ASTRA_DESCRIPTION_MODEL, DESCRIPTION_PROMPT_VERSION, isCurrentAstraPage } from '@poneglyph/shared/page-description';
 import { useAuth } from '@/context/AuthContext';
+import { useManga } from '@/context/MangaContext';
 import { getEmbeddingStats, getSemanticRebuildStatus } from '@/lib/api';
 import { getChatGptStatus, subscribeToChatGptAuth } from '@/lib/chatGptDesktop';
 import { createPendingDescriptionCache, DEFAULT_ASTRA_CONCURRENCY, getRebuildFailure, requireSupabaseSession, runAstraSemanticRebuild } from '@/lib/astraSemanticRebuild';
@@ -21,11 +22,12 @@ const STATUS_LABELS = {
     unavailable: 'Configuration serveur à vérifier',
     chatgpt_request: 'Requête ChatGPT refusée — consultez le détail de l’erreur',
     chatgpt_unavailable: 'Service ChatGPT indisponible — reprise disponible',
-    gemini_key: 'Clé Gemini personnelle à vérifier dans votre profil',
+    gemini_key: 'Clé Gemini personnelle à vérifier dans « Clés API IA »',
 };
 
 export default function AstraSemanticRebuild({ mangaSlug, pages = [], disabled = false, onBusyChange, onComplete }) {
     const { role } = useAuth();
+    const seriesTitle = useManga()?.currentManga?.titre;
     const [chatGpt, setChatGpt] = useState({ available: false, connected: false });
     const [checkingConnection, setCheckingConnection] = useState(true);
     const [busy, setBusy] = useState(false);
@@ -64,7 +66,7 @@ export default function AstraSemanticRebuild({ mangaSlug, pages = [], disabled =
             const status = await getChatGptStatus();
             setChatGpt(status);
             if (!status.available) throw new Error('Ce traitement nécessite Poneglyph Desktop.');
-            if (!status.connected) throw new Error('Connectez-vous à ChatGPT dans votre profil puis actualisez la connexion.');
+            if (!status.connected) throw new Error('Connectez-vous à ChatGPT dans « Clés API IA » puis actualisez la connexion.');
             const session = await requireSupabaseSession();
             await getSemanticRebuildStatus();
             // Fresh server flags handle crashes or a lost response after a successful save.
@@ -80,7 +82,7 @@ export default function AstraSemanticRebuild({ mangaSlug, pages = [], disabled =
                 : `Reprendre ${remaining.length} pages sur ${freshPages.length} du manga « ${mangaSlug} ». Les ${freshPages.length - remaining.length} pages déjà reconstruites seront ignorées.`;
             if (!window.confirm(`${text}\n\nGPT-6 Astra (gpt-6-astra), raisonnement high, prompt v${DESCRIPTION_PROMPT_VERSION}, ${concurrency} pages à la fois. Ce traitement consomme votre quota ChatGPT Work/Codex. Les anciennes données sont remplacées uniquement après génération complète des embeddings Voyage et Gemini.\n\nLancer le traitement ?`)) return;
             invalidatePromptCache();
-            const prompt = `${await getPrompt('page_description')}\n\n${await getPrompt('strict_json_suffix')}`;
+            const prompt = `${await getPrompt('page_description', { seriesTitle })}\n\n${await getPrompt('strict_json_suffix')}`;
             const result = await runAstraSemanticRebuild({
                 pages: freshPages, mangaSlug, force, prompt, concurrency,
                 cache: createPendingDescriptionCache(scope),
@@ -122,9 +124,9 @@ export default function AstraSemanticRebuild({ mangaSlug, pages = [], disabled =
                     <p className="mt-1 text-xs text-slate-300">
                         Images originales privées · Voyage + Gemini · {completed} pages déjà reconstruites
                     </p>
-                    <p className="mt-1 text-xs text-slate-300">Gemini : clé serveur en priorité, clé personnelle du profil en secours.</p>
+                    <p className="mt-1 text-xs text-slate-300">Gemini : clé serveur en priorité, votre clé personnelle en secours.</p>
                     <p className="mt-2 text-xs text-violet-200" role="status">
-                        Connexion ChatGPT : {checkingConnection ? 'vérification…' : !chatGpt.available ? 'Poneglyph Desktop requis' : chatGpt.connected ? 'connecté' : 'déconnecté — connectez-vous dans votre profil'}
+                        Connexion ChatGPT : {checkingConnection ? 'vérification…' : !chatGpt.available ? 'Poneglyph Desktop requis' : chatGpt.connected ? 'connecté' : 'déconnecté — connectez-vous dans « Clés API IA »'}
                     </p>
                 </div>
                 <Button variant="outline" size="sm" onClick={refreshConnection} disabled={busy || checkingConnection}>

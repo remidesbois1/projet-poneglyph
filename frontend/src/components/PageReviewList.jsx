@@ -1,83 +1,108 @@
-import BulkValidationDialog from "@/components/moderation/BulkValidationDialog";
-import React, { useState, useEffect, useCallback } from "react";
-import { getPagesForReview, approveAllPages } from "@/lib/api";
-import { useAuth } from "@/context/AuthContext";
-import { useUserProfile } from "@/hooks/useUserProfile";
-import { useManga } from "@/context/MangaContext";
-import styles from "@/components/moderation/Review.module.css";
-import { ArrowUpRight, Layers } from "lucide-react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight, Layers } from "lucide-react";
+import { toast } from "sonner";
+import BulkValidationDialog from "@/components/moderation/BulkValidationDialog";
 import ReviewPageThumbnail from "@/components/moderation/ReviewPageThumbnail";
+import styles from "@/components/moderation/Review.module.css";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/context/AuthContext";
+import { useManga } from "@/context/MangaContext";
+import { useUserProfile } from "@/hooks/useUserProfile";
+import { approvePagesOfManga, getPagesToReview } from "@/lib/adminApi";
+
+const byReadingOrder = (a, b) =>
+  (a.chapitres?.tomes?.numero ?? 0) - (b.chapitres?.tomes?.numero ?? 0) ||
+  (a.chapitres?.numero ?? 0) - (b.chapitres?.numero ?? 0) ||
+  a.numero_page - b.numero_page;
+
+function countBubbles(pages) {
+  return pages.every((page) => Number.isInteger(page.pending_bubbles))
+    ? pages.reduce((sum, page) => sum + page.pending_bubbles, 0)
+    : undefined;
+}
+
 export default function PageReviewList() {
   const { session } = useAuth();
-  const { mangaSlug } = useManga();
+  const { currentManga, mangaSlug } = useManga();
   const { profile } = useUserProfile();
-  const [pages, setPages] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [confirmationCount, setConfirmationCount] = useState(null);
-  const token = session?.access_token;
-  const fetchPages = useCallback(async () => {
-    if (!token) return;
+  const userId = session?.user?.id;
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState({ key: null, pages: [], error: null });
+  const [confirmation, setConfirmation] = useState(null);
 
-    try {
-      const { data } = await getPagesForReview();
-      setPages(
-        [...data].sort(
-          (a, b) =>
-            (a.chapitres?.tomes?.numero ?? 0) -
-              (b.chapitres?.tomes?.numero ?? 0) ||
-            (a.chapitres?.numero ?? 0) - (b.chapitres?.numero ?? 0) ||
-            a.numero_page - b.numero_page,
-        ),
-      );
-      setError(null);
-    } catch {
-      setError("Impossible de charger les pages.");
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-  // Fetch synchronizes external data; state updates happen after the request settles.
+  const requestKey = `${userId}:${mangaSlug}:${refresh}`;
+  const loading = result.key !== requestKey;
+  const pages = result.mangaSlug === mangaSlug ? result.pages : [];
+  const mangaTitle = currentManga?.titre ?? mangaSlug;
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchPages();
-  }, [fetchPages]);
+    if (!userId || !mangaSlug) return undefined;
+    const controller = new AbortController();
+    getPagesToReview(mangaSlug, { signal: controller.signal })
+      .then(({ data }) =>
+        setResult({
+          key: requestKey,
+          mangaSlug,
+          pages: [...data].sort(byReadingOrder),
+          error: null,
+        }),
+      )
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setResult({
+          key: requestKey,
+          mangaSlug,
+          pages: [],
+          error: "Impossible de charger les pages.",
+        });
+      });
+    return () => controller.abort();
+  }, [userId, mangaSlug, requestKey]);
+
+  const reload = () => setRefresh((value) => value + 1);
+
   const approveAll = async () => {
-    setSaving(true);
-    try {
-      await approveAllPages();
-      await fetchPages();
-    } finally {
-      setSaving(false);
-    }
+    const { data } = await approvePagesOfManga(mangaSlug);
+    const failed = data?.failedPages || 0;
+    const summary = `${data?.pages ?? 0} page(s) validée(s), ${data?.publishedBubbles ?? 0} bulle(s) publiée(s).`;
+    if (failed)
+      toast.warning(summary, {
+        description: `${failed} page(s) n’ont pas pu être validées et restent en attente.`,
+      });
+    else toast.success(summary);
+    reload();
   };
+
   return (
     <section className={styles.queue} aria-busy={loading}>
       <div className={styles.toolbar}>
         <p className={styles.count}>
-          <strong>{pages.length}</strong> pages à vérifier
+          <strong>{pages.length}</strong> pages à vérifier dans « {mangaTitle} »
         </p>
         {profile?.role === "Admin" && pages.length > 0 && (
           <Button
             className={styles.action}
-            onClick={() => setConfirmationCount(pages.length)}
-            disabled={saving || loading}
+            onClick={() =>
+              setConfirmation({
+                count: pages.length,
+                bubbleCount: countBubbles(pages),
+              })
+            }
+            disabled={loading}
           >
             Tout valider
           </Button>
         )}
       </div>
-      {error ? (
+      {result.error && !loading ? (
         <div role="alert" className="flex items-center gap-4">
-          {error}
-          <Button variant="outline" onClick={fetchPages}>
+          {result.error}
+          <Button variant="outline" onClick={reload}>
             Réessayer
           </Button>
         </div>
-      ) : loading ? (
+      ) : loading && pages.length === 0 ? (
         <p role="status" className="py-12 text-muted-foreground">
           Chargement des pages…
         </p>
@@ -104,6 +129,8 @@ export default function PageReviewList() {
                   <p className="mt-1 text-muted-foreground">
                     Tome {page.chapitres?.tomes?.numero ?? "?"} · Ch.{" "}
                     {page.chapitres?.numero ?? "?"}
+                    {Number.isInteger(page.pending_bubbles) &&
+                      ` · ${page.pending_bubbles} bulle(s) à publier`}
                   </p>
                   <div className={styles.pageOpen}>
                     <span>Vérifier la page</span>
@@ -115,11 +142,12 @@ export default function PageReviewList() {
           </div>
         </div>
       )}
-      {confirmationCount !== null && (
+      {confirmation && (
         <BulkValidationDialog
           resource="pages"
-          count={confirmationCount}
-          onClose={() => setConfirmationCount(null)}
+          {...confirmation}
+          mangaTitle={mangaTitle}
+          onClose={() => setConfirmation(null)}
           onConfirm={approveAll}
         />
       )}

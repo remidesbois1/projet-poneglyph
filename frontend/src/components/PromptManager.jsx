@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { getAdminPrompts, updateAdminPrompts } from '@/lib/api';
 import { cachePromptContents, DEFAULT_PROMPTS } from '@/lib/promptConfig';
 import { Button } from '@/components/ui/button';
@@ -56,6 +57,8 @@ export default function PromptManager() {
         () => (prompts || []).filter((prompt) => drafts[prompt.key] !== prompt.content).map((prompt) => prompt.key),
         [prompts, drafts]
     );
+
+    useUnsavedWork(changedKeys.length > 0);
 
     const handleSave = async () => {
         setSaving(true);

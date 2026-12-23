@@ -284,7 +284,7 @@ describe('Astra semantic rebuild', () => {
         expect(result).toMatchObject({ saved: 3, completed: 3, geminiUserKeyPages: 1, status: 'completed' });
         expect(deps.describeImage).toHaveBeenCalledTimes(2);
         expect(deps.fetchImage.mock.calls.map(([id]) => id)).toEqual([2, 3]);
-        expect(result.log.some((entry) => entry.message.includes('clé personnelle du profil'))).toBe(true);
+        expect(result.log.some((entry) => entry.message.includes('clé personnelle'))).toBe(true);
         expect(deps.cache.get(1)).toBeNull();
     });
 

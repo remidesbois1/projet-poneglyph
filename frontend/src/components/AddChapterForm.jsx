@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useManga } from '@/context/MangaContext';
 import { getChapterImport, getTomes, uploadChapter } from '@/lib/api';
 import { chapterUploadFieldsSchema } from '@/lib/inputSchemas';
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -122,26 +123,40 @@ function processingLabel(phase, job, uploadPercent) {
     return '';
 }
 
-const AddChapterForm = () => {
-    const { mangaSlug } = useManga();
-    const { user } = useAuth();
+function initialPhase(stored) {
+    if (!stored) return 'idle';
+    if (!stored.jobId) return 'interrupted';
+    return ACTIVE_JOB_STATUSES.has(stored.status) ? stored.status : 'queued';
+}
+
+function initialFeedback(stored) {
+    if (!stored) return { type: null, message: '' };
+    return {
+        type: 'info',
+        message: stored.jobId
+            ? "Reprise du suivi de l'import en cours…"
+            : "L'envoi précédent a été interrompu. Resélectionnez la même archive pour le reprendre sans doublon.",
+    };
+}
+
+const ChapterImportForm = ({ mangaSlug, storageKey, tomesVersion }) => {
+    const [stored] = useState(() => readPendingImport(storageKey));
     const [tomes, setTomes] = useState([]);
-    const [selectedTome, setSelectedTome] = useState('');
-    const [chapterNumber, setChapterNumber] = useState('');
-    const [chapterTitle, setChapterTitle] = useState('');
+    const [selectedTome, setSelectedTome] = useState(String(stored?.fields.tome_id ?? ''));
+    const [chapterNumber, setChapterNumber] = useState(String(stored?.fields.numero ?? ''));
+    const [chapterTitle, setChapterTitle] = useState(String(stored?.fields.titre ?? ''));
     const [selectedFile, setSelectedFile] = useState(null);
-    const [phase, setPhase] = useState('idle');
+    const [phase, setPhase] = useState(() => initialPhase(stored));
     const [uploadPercent, setUploadPercent] = useState(null);
-    const [job, setJob] = useState(null);
-    const [trackedJobId, setTrackedJobId] = useState(null);
-    const [pendingImport, setPendingImport] = useState(null);
-    const [feedback, setFeedback] = useState({ type: null, message: '' });
+    const [job, setJob] = useState(stored?.job || null);
+    const [trackedJobId, setTrackedJobId] = useState(stored?.jobId || null);
+    const [pendingImport, setPendingImport] = useState(stored);
+    const [feedback, setFeedback] = useState(() => initialFeedback(stored));
 
     const fileInputRef = useRef(null);
     const uploadControllerRef = useRef(null);
     const submissionIdRef = useRef(0);
-    const pendingImportRef = useRef(null);
-    const storageKey = useMemo(() => getStorageKey(user?.id, mangaSlug), [mangaSlug, user?.id]);
+    const pendingImportRef = useRef(stored);
 
     const savePendingImport = useCallback((record) => {
         const normalized = {
@@ -223,48 +238,16 @@ const AddChapterForm = () => {
             }
         };
         fetchTomes();
-    }, [mangaSlug]);
+    }, [mangaSlug, tomesVersion]);
 
     useEffect(() => {
-        pendingImportRef.current = null;
-        setPendingImport(null);
-        setTrackedJobId(null);
-        setJob(null);
-        setPhase('idle');
-        setUploadPercent(null);
-        setFeedback({ type: null, message: '' });
-        resetFields();
-        if (!storageKey) return;
-
-        const stored = readPendingImport(storageKey);
-        if (!stored) {
-            try {
-                window.localStorage.removeItem(storageKey);
-            } catch {
-                // Ignore unavailable storage.
-            }
-            return;
+        if (!storageKey || stored) return;
+        try {
+            window.localStorage.removeItem(storageKey);
+        } catch {
+            // Ignore unavailable storage.
         }
-
-        pendingImportRef.current = stored;
-        setPendingImport(stored);
-        setSelectedTome(String(stored.fields.tome_id ?? ''));
-        setChapterNumber(String(stored.fields.numero ?? ''));
-        setChapterTitle(String(stored.fields.titre ?? ''));
-        setJob(stored.job || null);
-
-        if (stored.jobId) {
-            setPhase(ACTIVE_JOB_STATUSES.has(stored.status) ? stored.status : 'queued');
-            setFeedback({ type: 'info', message: "Reprise du suivi de l'import en cours…" });
-            setTrackedJobId(stored.jobId);
-        } else {
-            setPhase('interrupted');
-            setFeedback({
-                type: 'info',
-                message: "L'envoi précédent a été interrompu. Resélectionnez la même archive pour le reprendre sans doublon.",
-            });
-        }
-    }, [resetFields, storageKey]);
+    }, [storageKey, stored]);
 
     useEffect(() => {
         if (!trackedJobId) return undefined;
@@ -400,6 +383,8 @@ const AddChapterForm = () => {
     const isBusy = phase === 'uploading'
         || phase === 'offline'
         || ACTIVE_JOB_STATUSES.has(phase);
+    // Once the archive is received, the server finishes the import alone.
+    useUnsavedWork(phase === 'uploading', 'L’envoi de l’archive n’est pas terminé. Quitter cette page l’interrompra. Continuer ?');
 
     const clearPendingDraftIfChanged = useCallback(() => {
         if (pendingImportRef.current && !isBusy) clearPendingImport();
@@ -709,4 +694,10 @@ const AddChapterForm = () => {
     );
 };
 
-export default AddChapterForm;
+/** Change `tomesVersion` to reload the list of tomes. */
+export default function AddChapterForm({ tomesVersion = 0 }) {
+    const { mangaSlug } = useManga();
+    const { user } = useAuth();
+    const storageKey = getStorageKey(user?.id, mangaSlug);
+    return <ChapterImportForm key={storageKey ?? 'none'} mangaSlug={mangaSlug} storageKey={storageKey} tomesVersion={tomesVersion} />;
+}

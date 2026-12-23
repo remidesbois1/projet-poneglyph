@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { getAiModels, updateAiModels, getEmbeddingStats, triggerGeminiBackfill, triggerVoyageBackfill, savePageData, generateVoyageEmbedding } from '@/lib/api';
-import { generatePageDescription, generateGeminiEmbedding } from '@/lib/geminiClient';
+import { getAiModels, getEmbeddingStats, savePageDescription, updateAiModels } from '@/lib/api';
+import { GOOGLE_API_KEY_STORAGE_KEY, readAiKey } from '@/lib/aiKeys';
+import { generatePageDescription } from '@/lib/geminiClient';
 import { cacheAiModelConfig } from '@/lib/aiModelConfig';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +13,9 @@ import { Switch } from '@/components/ui/switch';
 import { Loader2, Save, RotateCcw, Cpu, Eye, MessageSquareText, Sparkles, Play, Square, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useManga } from '@/context/MangaContext';
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
+import BackfillStatus from '@/components/BackfillStatus';
 import ModelBenchmarkRegistry from '@/components/ModelBenchmarkRegistry';
 import AstraSemanticRebuild from '@/components/AstraSemanticRebuild';
 import { fetchOriginalPageImage } from '@/lib/pageImageClient';
@@ -75,6 +79,7 @@ function ChoiceButtons({ value, options, onChange, accent = 'blue' }) {
 }
 
 export default function AiModelManager({ mangaSlug }) {
+    const seriesTitle = useManga()?.currentManga?.titre;
     const [models, setModels] = useState(null);
     const [draft, setDraft] = useState(null);
     const [embeddingStats, setEmbeddingStats] = useState(null);
@@ -82,8 +87,6 @@ export default function AiModelManager({ mangaSlug }) {
     const [loadingStats, setLoadingStats] = useState(true);
     const [statsError, setStatsError] = useState(null);
     const [saving, setSaving] = useState(false);
-    const [triggeringGeminiBackfill, setTriggeringGeminiBackfill] = useState(false);
-    const [triggeringVoyageBackfill, setTriggeringVoyageBackfill] = useState(false);
 
     const [isBackfilling, setIsBackfilling] = useState(false);
     const [isRebuildingAstra, setIsRebuildingAstra] = useState(false);
@@ -102,7 +105,7 @@ export default function AiModelManager({ mangaSlug }) {
             const settingsRes = await getAiModels();
             setModels(settingsRes.data);
             setDraft(settingsRes.data);
-        } catch (error) {
+        } catch {
             toast.error("Erreur lors du chargement des modèles IA.");
         } finally {
             setLoading(false);
@@ -134,6 +137,8 @@ export default function AiModelManager({ mangaSlug }) {
         models.chatgpt_fast_mode !== draft.chatgpt_fast_mode
     );
 
+    useUnsavedWork(Boolean(hasChanges) || isBackfilling || isRebuildingAstra);
+
     const handleSave = async () => {
         setSaving(true);
         try {
@@ -144,7 +149,7 @@ export default function AiModelManager({ mangaSlug }) {
             toast.success("Modèles IA mis à jour avec succès !", {
                 description: "Appliqué à tous les utilisateurs dans les 5 prochaines minutes."
             });
-        } catch (error) {
+        } catch {
             toast.error("Erreur lors de la mise à jour.");
         } finally {
             setSaving(false);
@@ -153,44 +158,15 @@ export default function AiModelManager({ mangaSlug }) {
 
     const handleReset = () => setDraft(models);
 
-    const handleTriggerGeminiBackfill = async () => {
-        setTriggeringGeminiBackfill(true);
-        try {
-            await triggerGeminiBackfill(mangaSlug);
-            toast.success("Backfill Gemini multimodal démarré", { description: "Génère les embeddings description + image. Revenez plus tard." });
-        } catch (error) {
-            toast.error("Erreur lors du démarrage du backfill Gemini.");
-        } finally {
-            setTriggeringGeminiBackfill(false);
-        }
-    };
-
-    const handleTriggerVoyageBackfill = async () => {
-        setTriggeringVoyageBackfill(true);
-        try {
-            await triggerVoyageBackfill(mangaSlug);
-            toast.success("Backfill Voyage démarré", { description: "Tourne en arrière-plan. Revenez plus tard." });
-        } catch (error) {
-            toast.error("Erreur lors du démarrage du backfill Voyage.");
-        } finally {
-            setTriggeringVoyageBackfill(false);
-        }
-    };
-
+    // Descriptions come from the browser with the admin's own key; the server alone builds the vectors.
     const handleClientBackfill = async () => {
         if (isRebuildingAstra || isBackfilling) return;
-        const apiKey = localStorage.getItem('google_api_key');
+        const apiKey = readAiKey(GOOGLE_API_KEY_STORAGE_KEY);
         if (!apiKey) {
-            toast.error("Clé API Google manquante.", { description: "Configurez votre clé API Gemini dans le profil avant de lancer le backfill client." });
+            toast.error('Clé Gemini manquante.', { description: 'Ajoutez-la depuis le menu « Clés API IA » avant de lancer les descriptions.' });
             return;
         }
-
-        const pagesToProcess = embeddingStats.filter(s => !s.has_description || !s.has_voyage || !s.has_gemini);
-        if (pagesToProcess.length === 0) {
-            toast.info("Toutes les pages sont déjà à jour !");
-            return;
-        }
-
+        const pagesToProcess = pagesWithoutDescription;
         try {
             await requireSupabaseSession();
         } catch (error) {
@@ -200,85 +176,54 @@ export default function AiModelManager({ mangaSlug }) {
 
         setIsBackfilling(true);
         shouldStopRef.current = false;
-        setBackfillProgress({ current: 0, total: pagesToProcess.length, log: ["Démarrage du backfill client..."] });
+        const outcome = { saved: 0, partial: 0, failed: 0 };
+        const report = (line) => setBackfillProgress((previous) => ({
+            current: outcome.saved + outcome.failed,
+            total: pagesToProcess.length,
+            log: [{ time: new Date(), text: line }, ...previous.log].slice(0, 12),
+        }));
+        setBackfillProgress({ current: 0, total: pagesToProcess.length, log: [] });
 
-        let currentCount = 0;
-
-        for (const page of pagesToProcess) {
-            if (shouldStopRef.current) {
-                setBackfillProgress(prev => ({ ...prev, log: ["Arrêt demandé.", ...prev.log] }));
-                break;
-            }
-
+        for (const [index, page] of pagesToProcess.entries()) {
+            if (shouldStopRef.current) break;
+            // Keeps the free Gemini tier under its per-minute limit.
+            if (index > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+            const label = `Tome ${page.tome_numero}, chapitre ${page.chapitre_numero}, page ${page.numero}`;
             try {
-                setBackfillProgress(prev => ({ ...prev, current: currentCount, log: [`Traitement page ${page.id}...`, ...prev.log.slice(0, 10)] }));
-
                 const session = await requireSupabaseSession();
-                const img = await fetchOriginalPageImage(page.id, session.access_token);
-
-                let currentDescription = page.description;
-                let currentVoyage = page.has_voyage ? null : undefined;
-                let currentGeminiEmb = page.has_gemini ? null : undefined;
-
-                if (!page.has_description) {
-                    const descRes = await generatePageDescription(img, apiKey);
-                    currentDescription = JSON.stringify(descRes.data);
-                    setBackfillProgress(prev => ({ ...prev, log: [`Description générée pour ${page.id}`, ...prev.log.slice(0, 10)] }));
+                const image = await fetchOriginalPageImage(page.id, session.access_token);
+                const { data: description } = await generatePageDescription(image, apiKey, { seriesTitle });
+                const { data } = await savePageDescription(page.id, description);
+                outcome.saved += 1;
+                if (data?.missing_embeddings?.length) {
+                    outcome.partial += 1;
+                    report(`${label} : décrite, vecteurs incomplets.`);
+                } else {
+                    report(`${label} : décrite et indexée.`);
                 }
-
-                if (!page.has_voyage) {
-                    let text = "";
-                    try {
-                        const d = typeof currentDescription === 'string' ? JSON.parse(currentDescription) : currentDescription;
-                        text = d.content || "";
-                        if (d.metadata?.characters) text += " " + d.metadata.characters.join(" ");
-                    } catch (e) { text = typeof currentDescription === 'string' ? currentDescription : ""; }
-
-                    if (text && text.trim()) {
-                        const voyRes = await generateVoyageEmbedding(text.trim());
-                        currentVoyage = voyRes.data.embedding;
-                        setBackfillProgress(prev => ({ ...prev, log: [`Embedding Voyage généré pour ${page.id}`, ...prev.log.slice(0, 10)] }));
-                    }
-                }
-
-                if (!page.has_gemini) {
-                    let text = "";
-                    try {
-                        const d = typeof currentDescription === 'string' ? JSON.parse(currentDescription) : currentDescription;
-                        text = d.content || "";
-                        if (d.metadata?.characters) text += " " + d.metadata.characters.join(" ");
-                    } catch (e) { text = typeof currentDescription === 'string' ? currentDescription : ""; }
-
-                    if (text && text.trim()) {
-                        const gemRes = await generateGeminiEmbedding(text.trim(), img, apiKey);
-                        currentGeminiEmb = gemRes;
-                        setBackfillProgress(prev => ({ ...prev, log: [`Embedding Gemini généré pour ${page.id}`, ...prev.log.slice(0, 10)] }));
-                    }
-                }
-
-                await savePageData({
-                    id_page: page.id,
-                    description: currentDescription,
-                    embedding_voyage: currentVoyage,
-                    embedding_gemini: currentGeminiEmb
-                });
-
-                currentCount++;
-                setBackfillProgress(prev => ({ ...prev, current: currentCount }));
-
-            } catch (err) {
-                console.error(`Erreur page ${page.id}:`, err);
-                const errorMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : 'Erreur inconnue');
-                setBackfillProgress(prev => ({ ...prev, log: [`Erreur page ${page.id}: ${errorMsg}`, ...prev.log.slice(0, 10)] }));
+            } catch (error) {
+                console.error(`Erreur page ${page.id}:`, error);
+                outcome.failed += 1;
+                const quotaExceeded = error?.message === 'QUOTA_EXCEEDED';
+                report(`Erreur, ${label} : ${quotaExceeded ? 'quota Gemini dépassé' : getRebuildFailure(error).message}`);
+                if (quotaExceeded) break;
             }
-
-            await new Promise(r => setTimeout(r, 1000));
         }
 
         setIsBackfilling(false);
-        toast.success("Backfill client terminé !", { description: `${currentCount} pages traitées.` });
-        loadData();
+        const remaining = pagesToProcess.length - outcome.saved;
+        const summary = [
+            `${outcome.saved} page(s) décrite(s)`,
+            outcome.partial && `${outcome.partial} avec des vecteurs à recalculer`,
+            outcome.failed && `${outcome.failed} en erreur`,
+            remaining > 0 && `${remaining} restante(s)`,
+        ].filter(Boolean).join(', ');
+        if (remaining === 0 && !outcome.partial) toast.success('Descriptions terminées.', { description: summary });
+        else toast.warning(shouldStopRef.current ? 'Descriptions arrêtées.' : 'Descriptions incomplètes.', { description: summary });
+        void refreshEmbeddingStats();
     };
+
+    const pagesWithoutDescription = (embeddingStats || []).filter((page) => !page.has_description);
 
     if (loading) {
         return (
@@ -453,7 +398,7 @@ export default function AiModelManager({ mangaSlug }) {
                             <Sparkles className="h-4 w-4 text-[#8dbbff]" />
                         </div>
                         <div>
-                            <h2 className="font-semibold text-white">État des Embeddings</h2>
+                            <h2 className="font-semibold text-white">État des vecteurs</h2>
                             <p className="text-xs text-slate-400">Complétion sémantique des pages.</p>
                         </div>
                     </div>
@@ -462,23 +407,6 @@ export default function AiModelManager({ mangaSlug }) {
                             disabled={loadingStats || isRebuildingAstra || isBackfilling}>
                             <RotateCcw className="mr-2 h-4 w-4" /> Actualiser les statistiques
                         </Button>
-                        <Button
-                            onClick={handleTriggerVoyageBackfill}
-                            disabled={triggeringVoyageBackfill || loadingStats || isRebuildingAstra || isBackfilling}
-                            variant="outline"
-                            className="border-white/12 bg-white/[0.055] text-slate-200 hover:bg-white/12 hover:text-white"
-                        >
-                            {triggeringVoyageBackfill ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                            Générer Voyage
-                        </Button>
-                        <Button
-                            onClick={handleTriggerGeminiBackfill}
-                            disabled={triggeringGeminiBackfill || loadingStats || isRebuildingAstra || isBackfilling}
-                            className="bg-[#3d86ff] hover:bg-[#2f73dc]"
-                        >
-                            {triggeringGeminiBackfill ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                            Générer Gemini
-                        </Button>
                     </div>
                 </div>
 
@@ -486,9 +414,16 @@ export default function AiModelManager({ mangaSlug }) {
                     key={mangaSlug}
                     mangaSlug={mangaSlug}
                     pages={embeddingStats || []}
-                    disabled={loadingStats || isBackfilling || triggeringGeminiBackfill || triggeringVoyageBackfill}
+                    disabled={loadingStats || isBackfilling}
                     onBusyChange={setIsRebuildingAstra}
                     onComplete={refreshEmbeddingStats}
+                />
+
+                <BackfillStatus
+                    key={`backfills-${mangaSlug}`}
+                    mangaSlug={mangaSlug}
+                    disabled={isRebuildingAstra || isBackfilling}
+                    onSettled={refreshEmbeddingStats}
                 />
 
                 {statsError && <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-200">
@@ -501,7 +436,7 @@ export default function AiModelManager({ mangaSlug }) {
                     </div>
                 ) : statsError && !embeddingStats ? null : !embeddingStats || embeddingStats.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-white/12 py-10 text-center text-sm text-slate-400">
-                        Aucune donnée d&apos;embedding trouvée.
+                        Aucune page dans cette série.
                     </div>
                 ) : (
                     <div className="space-y-4">
@@ -523,8 +458,8 @@ export default function AiModelManager({ mangaSlug }) {
                                             <Loader2 className="h-4 w-4 animate-spin text-[#8dbbff]" />
                                         </div>
                                         <div>
-                                            <p className="text-sm font-semibold text-white">Backfill Client en cours…</p>
-                                            <p className="text-xs text-slate-400">Votre clé API Gemini personnelle</p>
+                                            <p className="text-sm font-semibold text-white">Descriptions en cours…</p>
+                                            <p className="text-xs text-slate-400">Avec votre clé Gemini personnelle</p>
                                         </div>
                                     </div>
                                     <Button
@@ -544,26 +479,26 @@ export default function AiModelManager({ mangaSlug }) {
                                     <Progress value={(backfillProgress.current / backfillProgress.total) * 100} className="h-2" />
                                 </div>
                                 <div className="mt-3 h-28 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-[#020713] p-3 font-mono text-[10px] text-emerald-400">
-                                    {backfillProgress.log.map((line, i) => (
-                                        <div key={i} className={line.includes('Erreur') ? 'text-red-400' : ''}>
-                                            <span className="mr-2 text-slate-600">[{new Date().toLocaleTimeString()}]</span>
-                                            {line}
+                                    {backfillProgress.log.map(({ time, text }, i) => (
+                                        <div key={i} className={text.startsWith('Erreur') ? 'text-red-300' : ''}>
+                                            <span className="mr-2 text-slate-400">[{time.toLocaleTimeString('fr-FR')}]</span>
+                                            {text}
                                         </div>
                                     ))}
                                 </div>
                             </div>
                         )}
 
-                        {!isBackfilling && (
+                        {!isBackfilling && pagesWithoutDescription.length > 0 && (
                             <div className="flex items-center justify-between gap-4 rounded-xl border border-[#8dbbff]/25 bg-[#3d86ff]/10 p-4">
                                 <div>
-                                    <p className="text-sm font-semibold text-white">Backfill manuel via client</p>
+                                    <p className="text-sm font-semibold text-white">Décrire les pages manquantes avec Gemini</p>
                                     <p className="text-xs text-[#bcd6ff]">
-                                        {embeddingStats.filter(s => !s.has_description || !s.has_voyage || !s.has_gemini).length} pages manquantes, via votre navigateur.
+                                        {pagesWithoutDescription.length} page(s) sans description. Utilise votre clé Gemini ; gardez cet onglet ouvert.
                                     </p>
                                 </div>
                                 <Button onClick={handleClientBackfill} disabled={isRebuildingAstra} className="bg-[#3d86ff] hover:bg-[#2f73dc]">
-                                    <Play className="mr-2 h-4 w-4" /> Lancer
+                                    <Play className="mr-2 h-4 w-4" /> Décrire
                                 </Button>
                             </div>
                         )}
