@@ -1,3 +1,4 @@
+// @ts-check
 const MAX_CACHED_COVERS = 120;
 
 const cachedCoverUrls = new Map();

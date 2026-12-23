@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getMistralApiKey } from '@/lib/mistralConfig';
 import ApiKeyForm from './ApiKeyForm';
 
 vi.mock('@/lib/chatGptDesktop', () => ({
@@ -7,7 +8,7 @@ vi.mock('@/lib/chatGptDesktop', () => ({
     subscribeToChatGptAuth: () => () => {}, loginChatGpt: vi.fn(), logoutChatGpt: vi.fn(),
 }));
 
-beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); vi.clearAllMocks(); });
 
 describe('API keys per provider', () => {
     it('stores DeepSeek separately without invoking the legacy Gemini callback or a paid call', async () => {
@@ -73,5 +74,20 @@ describe('API keys per provider', () => {
         expect(mistralSave).toHaveBeenCalledWith('mistral-secret-key');
         expect(card.textContent).not.toContain('mistral-secret-key');
         expect(await within(card).findByText('Clé enregistrée')).toBeInTheDocument();
+    });
+
+    it('keeps a key in this tab only when asked, and forgets the stored copy', async () => {
+        localStorage.setItem('mistral_api_key', 'mistral-permanent');
+        render(<ApiKeyForm />);
+        fireEvent.click(screen.getByRole('button', { name: 'Changer la clé Mistral' }));
+        const card = screen.getByRole('region', { name: 'Clé API Mistral' });
+        fireEvent.change(within(card).getByLabelText('Clé API Mistral'), { target: { value: 'mistral-session-key' } });
+        fireEvent.click(within(card).getByRole('checkbox', { name: /cette session seulement/ }));
+        fireEvent.click(within(card).getByRole('button', { name: 'Enregistrer' }));
+
+        expect(sessionStorage.getItem('mistral_api_key')).toBe('mistral-session-key');
+        expect(localStorage.getItem('mistral_api_key')).toBeNull();
+        expect(getMistralApiKey()).toBe('mistral-session-key');
+        expect(await within(card).findByText('Clé gardée jusqu’à la fermeture de l’onglet')).toBeInTheDocument();
     });
 });

@@ -1,24 +1,23 @@
 import SearchClient from './SearchClient';
+import { getEnabledManga } from '@/lib/server/mangas';
 
 export async function generateMetadata({ params }) {
     const { mangaSlug } = await params;
-    const mangaName = mangaSlug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+    const manga = await getEnabledManga(mangaSlug);
+    if (!manga) return {};
 
     return {
-        title: `Recherche ${mangaName}`,
-        description: `Recherchez des scènes, des dialogues ou des personnages dans les archives de ${mangaName}. Utilisez la recherche sémantique pour trouver des moments précis par leur concept.`,
+        title: `Recherche ${manga.titre}`,
+        description: `Retrouvez une scène, un dialogue ou un personnage dans ${manga.titre}. Une citation exacte ou une simple description suffit.`,
+        alternates: { canonical: `/${manga.slug}/search` },
         openGraph: {
-            title: `Recherche ${mangaName}`,
-            description: `Moteur de recherche intelligent pour ${mangaName}.`,
+            title: `Recherche ${manga.titre}`,
+            description: `Retrouvez une scène de ${manga.titre} à partir d’une réplique ou d’une description.`,
             type: 'website',
-        }
+        },
     };
 }
 
-export default async function Page({ searchParams }) {
-    const params = await searchParams;
-    const initialQuery = typeof params?.q === 'string' ? params.q : '';
-    const initialMode = typeof params?.mode === 'string' ? params.mode : '';
-
-    return <SearchClient initialQuery={initialQuery} initialMode={initialMode} />;
+export default function Page() {
+    return <SearchClient />;
 }

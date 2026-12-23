@@ -1,3 +1,4 @@
+// @ts-check
 const MIN_RALLY_IOU = 0.05;
 
 function isFiniteBox(box) {

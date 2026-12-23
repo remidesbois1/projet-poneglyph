@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { searchBubbles, searchF2llmLocal, searchOcrPageMatch, getMetadataSuggestions, getTomes, submitSearchFeedback } from '@/lib/api';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { searchBubbles, searchF2llmLocal, searchOcrPageMatch, getMetadataSuggestions, getTomes } from '@/lib/api';
 import { generateF2llmBrowserQueryEmbedding } from '@/lib/f2llmBrowserEmbedding';
 import {
     createAbortError,
@@ -13,50 +14,39 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useDetection } from '@/context/DetectionContext';
 import { useWorker } from '@/context/WorkerContext';
 import { useManga } from '@/context/MangaContext';
+import { DETECTION_DOWNLOAD_LABEL, OCR_MODELS } from '@/lib/ocrModels';
 import { toast } from "sonner";
 import SearchConsole from './SearchConsole';
 import { SearchBackdrop, SearchHero, SearchModeSwitch } from './SearchHero';
 import SearchResults from './SearchResults';
-import { SEMANTIC_EXAMPLES, getSearchMode } from './searchModes';
+import { SEMANTIC_EXAMPLES, getSearchMode, getSearchPlaceholder } from './searchModes';
+import { buildSearchParams, readSavedSearch, readSearchUrl } from './searchUrl';
 
 const RESULTS_PER_PAGE = 24;
 const OCR_RESULTS_LIMIT = 3;
+// Image search always reads bubbles with Indra OCR, whatever model the editor has selected.
 const OCR_SEARCH_MODEL_KEY = 'indraBubble';
 const OCR_SEARCH_PROVIDER = 'readernet+indra';
+// Off until enough pages have an F2LLM vector: results would silently miss most of the catalogue.
+const LOCAL_SEARCH_ENABLED = process.env.NEXT_PUBLIC_F2LLM_SEARCH_ENABLED === 'true';
 
-const waitForCondition = (predicate, timeoutMs, errorMessage, signal) => {
-    const started = Date.now();
-    return new Promise((resolve, reject) => {
-        let timer = null;
-        const cleanup = () => {
-            if (timer !== null) window.clearTimeout(timer);
-            signal?.removeEventListener('abort', handleAbort);
-        };
-        const handleAbort = () => {
-            cleanup();
-            reject(createAbortError());
-        };
-        const tick = () => {
-            if (signal?.aborted) {
-                handleAbort();
-                return;
-            }
-            if (predicate()) {
-                cleanup();
-                resolve();
-                return;
-            }
-            if (Date.now() - started >= timeoutMs) {
-                cleanup();
-                reject(new Error(errorMessage));
-                return;
-            }
-            timer = window.setTimeout(tick, 100);
-        };
-        signal?.addEventListener('abort', handleAbort, { once: true });
-        tick();
-    });
-};
+function getSearchErrorMessage(error) {
+    if (error?.response?.data?.error) return error.response.data.error;
+    if (error?.response?.status === 429) return 'Trop de recherches en peu de temps. Réessayez dans quelques minutes.';
+    if (error?.code === 'ERR_NETWORK') return 'Le serveur est injoignable. Vérifiez votre connexion, puis réessayez.';
+    // Set by the steps that run in the browser, whose own message names the real cause.
+    if (error?.isLocalFailure) return error.message;
+    return 'Le moteur de recherche est momentanément indisponible.';
+}
+
+const localFailure = (label, error) => Object.assign(new Error(`${label} : ${error?.message || error}`), { isLocalFailure: true });
+
+/** The model keeps loading for the next attempt; only this search stops waiting for it. */
+const abortable = (promise, signal) => new Promise((resolve, reject) => {
+    const handleAbort = () => reject(createAbortError());
+    signal.addEventListener('abort', handleAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', handleAbort));
+});
 
 const clampDetectedBox = (box, imageWidth, imageHeight) => {
     const pad = 4;
@@ -69,40 +59,36 @@ const clampDetectedBox = (box, imageWidth, imageHeight) => {
     return { x, y, w, h };
 };
 
-export default function SearchPage({ initialQuery = '', initialMode = '' }) {
-    const { mangaSlug } = useManga();
-    const {
-        detectBubbles,
-        detectionStatus,
-        loadDetectionModel,
-    } = useDetection();
-    const {
-        workers: ocrWorkers,
-        modelStates: ocrModelStates,
-        loadModel: loadOcrModel,
-    } = useWorker();
-    // Image search always reads bubbles with Indra OCR, whatever model the editor has selected.
-    const ocrWorker = ocrWorkers?.[OCR_SEARCH_MODEL_KEY] || null;
-    const ocrModelStatus = ocrModelStates?.[OCR_SEARCH_MODEL_KEY]?.status || 'idle';
-    const getSavedState = () => {
-        if (typeof window === 'undefined') return {};
-        try {
-            const saved = sessionStorage.getItem(`search_state_${mangaSlug}`);
-            return saved ? JSON.parse(saved) : {};
-        } catch { return {}; }
-    };
+const noSubscription = () => () => {};
 
-    const savedState = getSavedState();
-    const landingQuery = initialQuery.trim();
-    const isLandingSemanticSearch = initialMode === 'semantic' && landingQuery.length >= 2;
+export default function SearchPage() {
+    const { mangaSlug } = useManga();
+    const url = readSearchUrl(useSearchParams());
+    // The server has no sessionStorage: a full page load first renders the address alone, then restores the tab's search.
+    const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
+    // Read once: afterwards both the address and the saved search follow the view below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const saved = useMemo(() => (hydrated ? readSavedSearch(mangaSlug, url) : null), [hydrated, mangaSlug]);
+
+    return <SearchView key={`${mangaSlug}:${saved ? 'restored' : 'new'}`} mangaSlug={mangaSlug} ready={hydrated} url={url} saved={saved} />;
+}
+
+function SearchView({ mangaSlug, ready, url, saved }) {
+    const searchParams = useSearchParams();
+    const { detectBubbles, loadDetectionModel } = useDetection();
+    const { loadModel: loadOcrModel, runOcr } = useWorker();
+
+    const savedState = saved ?? {};
     const savedOcrProvider = savedState.ocrProvider === OCR_SEARCH_PROVIDER ? savedState.ocrProvider : null;
-    const savedSearchMode = isLandingSemanticSearch ? 'semantic' : savedState.searchMode || (savedState.useSemantic ? 'semantic' : 'keyword');
-    const canRestoreResults = savedSearchMode !== 'ocr' || Boolean(savedOcrProvider);
+    const startingMode = savedState.searchMode || url.mode;
+    const canRestoreResults = startingMode !== 'ocr' || Boolean(savedOcrProvider);
     const restoredResults = canRestoreResults ? savedState.results || [] : [];
-    const startingQuery = landingQuery || savedState.query || '';
+    // A semantic search in the address runs by itself, unless this tab already holds its answer.
+    const startsSemanticSearch = startingMode === 'semantic' && url.query.length >= 2 && savedState.settledTerm !== url.query;
+    const startingQuery = startsSemanticSearch ? url.query : savedState.query ?? url.query;
     // Same conditions as the search effect below: the very first render already shows the search as running.
-    const searchesOnMount = isLandingSemanticSearch
-        || (savedSearchMode === 'keyword' && restoredResults.length === 0 && startingQuery.trim().length >= 2);
+    const searchesOnMount = startsSemanticSearch
+        || (startingMode === 'keyword' && restoredResults.length === 0 && startingQuery.trim().length >= 2);
 
     const [query, setQuery] = useState(startingQuery);
     const debouncedQuery = useDebounce(query, 400);
@@ -112,16 +98,19 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
     const [isLoading, setIsLoading] = useState(searchesOnMount);
     // The term the displayed results (or their absence) answer, which the field may already have moved on from.
     const [settledTerm, setSettledTerm] = useState(
-        restoredResults.length > 0 ? String(savedState.settledTerm ?? savedState.query ?? '').trim() : null
+        canRestoreResults ? savedState.settledTerm ?? null : null
     );
     const [searchError, setSearchError] = useState(null);
+    // The last text sent to the search engine: this is what the address shares.
+    const [submittedTerm, setSubmittedTerm] = useState(searchesOnMount ? startingQuery.trim() : savedState.submittedTerm || '');
     const [page, setPage] = useState(canRestoreResults ? savedState.page || 1 : 1);
     const [hasMore, setHasMore] = useState(canRestoreResults ? savedState.hasMore || false : false);
-    const [searchMode, setSearchMode] = useState(savedSearchMode);
-    const [localOnly, setLocalOnly] = useState(savedState.localOnly || false);
+    // One of the two semantic engines did not answer: pages may be missing.
+    const [isPartial, setIsPartial] = useState(false);
+    const [searchMode, setSearchMode] = useState(startingMode);
+    const [localOnly, setLocalOnly] = useState(LOCAL_SEARCH_ENABLED && Boolean(savedState.localOnly));
     const useSemantic = searchMode === 'semantic';
     const useOcrSearch = searchMode === 'ocr';
-    const [feedbackGiven, setFeedbackGiven] = useState({});
     const [ocrImageFile, setOcrImageFile] = useState(null);
     const [ocrImagePreviewUrl, setOcrImagePreviewUrl] = useState(null);
     const [ocrExtractedBubbles, setOcrExtractedBubbles] = useState(savedOcrProvider ? savedState.ocrExtractedBubbles || [] : []);
@@ -135,7 +124,7 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
 
     const [selectedCharacters, setSelectedCharacters] = useState(savedState.selectedCharacters || []);
     const [selectedArc, setSelectedArc] = useState(savedState.selectedArc || 'all');
-    const [selectedTome, setSelectedTome] = useState(savedState.selectedTome || 'all');
+    const [selectedTome, setSelectedTome] = useState(savedState.selectedTome || url.tome);
 
     const [characterSuggestions, setCharacterSuggestions] = useState([]);
     const [arcSuggestions, setArcSuggestions] = useState([]);
@@ -149,10 +138,7 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
     const scrollRef = useRef(null);
     const consoleAnchorRef = useRef(null);
     const isFirstRun = useRef(true);
-    const autoSemanticSearchRef = useRef(isLandingSemanticSearch);
-    const detectionStatusRef = useRef(detectionStatus);
-    const ocrModelStatusRef = useRef(ocrModelStatus);
-    const ocrWorkerRef = useRef(ocrWorker);
+    const autoSemanticSearchRef = useRef(startsSemanticSearch);
     const activeLocalSearchRequestIdRef = useRef(null);
 
     const invalidateActiveSearch = useCallback(() => {
@@ -168,6 +154,7 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         setTotalCount(0);
         setHasMore(false);
         setSettledTerm(null);
+        setSubmittedTerm('');
     }, []);
 
     // A new search started from the sticky console: bring the first results back under it without moving the field.
@@ -179,33 +166,39 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
 
     // Same phase as the search effect below, and declared before it: when the manga changes, the previous search is
     // dropped first and the new one starts after. As a passive effect it would run later and cancel the new search.
-    useLayoutEffect(() => () => {
-        searchLifecycleRef.current.invalidate();
-        activeLocalSearchRequestIdRef.current = null;
+    // It also rearms the first search, which React's development mode starts twice.
+    useLayoutEffect(() => {
+        isFirstRun.current = true;
+        autoSemanticSearchRef.current = startsSemanticSearch;
+        return () => {
+            searchLifecycleRef.current.invalidate();
+            activeLocalSearchRequestIdRef.current = null;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mangaSlug]);
-
-    useEffect(() => {
-        detectionStatusRef.current = detectionStatus;
-    }, [detectionStatus]);
-
-    useEffect(() => {
-        ocrModelStatusRef.current = ocrModelStatus;
-    }, [ocrModelStatus]);
-
-    useEffect(() => {
-        ocrWorkerRef.current = ocrWorker;
-    }, [ocrWorker]);
 
     // Persistence Effect
     useEffect(() => {
-        if (!mangaSlug) return;
+        if (!ready) return;
         const state = {
-            query, settledTerm, results, totalCount, page, hasMore, useSemantic, searchMode, localOnly,
+            query, submittedTerm, settledTerm, results, totalCount, page, hasMore, searchMode, localOnly,
             ocrExtractedBubbles, ocrProvider, ocrHasSearched,
             selectedCharacters, selectedArc, selectedTome
         };
-        sessionStorage.setItem(`search_state_${mangaSlug}`, JSON.stringify(state));
-    }, [query, settledTerm, results, totalCount, page, hasMore, useSemantic, searchMode, localOnly, ocrExtractedBubbles, ocrProvider, ocrHasSearched, selectedCharacters, selectedArc, selectedTome, mangaSlug]);
+        try {
+            sessionStorage.setItem(`search_state_${mangaSlug}`, JSON.stringify(state));
+        } catch {
+            // Storage is full or blocked: the search works, it is only not restored later.
+        }
+    }, [ready, query, submittedTerm, settledTerm, results, totalCount, page, hasMore, searchMode, localOnly, ocrExtractedBubbles, ocrProvider, ocrHasSearched, selectedCharacters, selectedArc, selectedTome, mangaSlug]);
+
+    useEffect(() => {
+        if (!ready) return;
+        const next = buildSearchParams({ query: submittedTerm, mode: searchMode, tome: selectedTome });
+        if (next !== searchParams.toString()) {
+            window.history.replaceState(null, '', next ? `?${next}` : window.location.pathname);
+        }
+    }, [ready, submittedTerm, searchMode, selectedTome, searchParams]);
 
     useEffect(() => {
         return () => {
@@ -227,6 +220,7 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
     }, []);
 
     useEffect(() => {
+        if (!ready) return;
         if (inputRef.current) inputRef.current.focus();
         const controller = new AbortController();
 
@@ -248,12 +242,12 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         };
         fetchMetadata();
         return () => controller.abort();
-    }, [mangaSlug]);
+    }, [mangaSlug, ready]);
 
     // A layout effect, so the search starts before the browser paints the frame in between (no flash of the idle guide).
     useLayoutEffect(() => {
+        if (!ready) return;
         if (useSemantic) {
-            if (!mangaSlug) return;
             if (autoSemanticSearchRef.current && debouncedQuery.trim().length >= 2) {
                 autoSemanticSearchRef.current = false;
                 setPage(1);
@@ -270,16 +264,16 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         }
 
         if (debouncedQuery.trim().length >= 2) {
+            // Must happen before paint, in the same pass that starts the search.
+            // eslint-disable-next-line react-hooks/set-state-in-effect
             setPage(1);
             fetchResults(debouncedQuery, 1, true);
         } else {
             searchLifecycleRef.current.invalidate();
             setIsLoading(false);
-            setResults([]);
-            setTotalCount(0);
-            setHasMore(false);
+            clearSearchResults();
         }
-    }, [mangaSlug, debouncedQuery, useSemantic, useOcrSearch, selectedCharacters, selectedArc, selectedTome]);
+    }, [ready, mangaSlug, debouncedQuery, useSemantic, useOcrSearch, selectedCharacters, selectedArc, selectedTome]);
 
     const getActiveFilters = () => ({
         characters: selectedCharacters,
@@ -295,103 +289,33 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         })
         .filter(Boolean);
 
-    const ensureReaderNetReady = async (request) => {
+    const loadScanModel = async (request, name, size, load) => {
         throwIfAborted(request.signal);
-        if (detectionStatusRef.current === 'ready') return;
         searchLifecycleRef.current.commit(request.requestId, () => {
-            setOcrStatus("Chargement de ReaderNet…");
+            setOcrStatus(`Chargement : ${name} (${size})…`);
         });
-        loadDetectionModel();
-        await waitForCondition(
-            () => detectionStatusRef.current === 'ready',
-            120000,
-            "Le pipeline ReaderNet n’a pas pu être chargé.",
-            request.signal
-        );
-        throwIfAborted(request.signal);
-    };
-
-    const ensureOcrReady = async (request) => {
-        throwIfAborted(request.signal);
-        if (ocrWorkerRef.current && ocrModelStatusRef.current === 'ready') return;
-        searchLifecycleRef.current.commit(request.requestId, () => {
-            setOcrStatus("Chargement d’Indra OCR…");
-        });
-        loadOcrModel(OCR_SEARCH_MODEL_KEY);
-        await waitForCondition(
-            () => (ocrWorkerRef.current && ocrModelStatusRef.current === 'ready') || ocrModelStatusRef.current === 'error',
-            120000,
-            "Indra OCR n’a pas pu être chargé.",
-            request.signal
-        );
-        throwIfAborted(request.signal);
-        if (ocrModelStatusRef.current !== 'ready') throw new Error("Indra OCR n’a pas pu être chargé.");
-    };
-
-    const runSearchCropOcr = (imageBitmap, workerRequestId, signal) => new Promise((resolve, reject) => {
-        const worker = ocrWorkerRef.current;
-        if (!worker) {
-            imageBitmap?.close?.();
-            reject(new Error("Worker Indra OCR indisponible."));
-            return;
+        try {
+            await abortable(load(), request.signal);
+        } catch (error) {
+            if (isAbortError(error, request.signal)) throw error;
+            throw localFailure(`Le chargement a échoué (${name})`, error);
         }
-
-        let settled = false;
-        let timeout = null;
-        const cleanup = () => {
-            if (timeout !== null) window.clearTimeout(timeout);
-            worker.removeEventListener('message', handleMessage);
-            signal?.removeEventListener('abort', handleAbort);
-        };
-        const settle = (callback, value) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            callback(value);
-        };
-        const handleAbort = () => {
-            worker.postMessage({ type: 'cancel', requestId: workerRequestId });
-            settle(reject, createAbortError());
-        };
-
-        const handleMessage = (event) => {
-            const data = event.data || {};
-            if (data.requestId !== workerRequestId) return;
-            if (data.status === 'complete') {
-                settle(resolve, data);
-            } else {
-                settle(reject, new Error(data.error || "Erreur Indra OCR."));
-            }
-        };
-
-        if (signal?.aborted) {
-            imageBitmap?.close?.();
-            settle(reject, createAbortError());
-            return;
-        }
-
-        timeout = window.setTimeout(() => {
-            settle(reject, new Error("Timeout Indra OCR sur une bulle."));
-        }, 90000);
-        worker.addEventListener('message', handleMessage);
-        signal?.addEventListener('abort', handleAbort, { once: true });
-        worker.postMessage({ type: 'run', imageBitmap, requestId: workerRequestId }, [imageBitmap]);
-    });
+    };
 
     const extractOcrBubblesFromImage = async (imageFile, request) => {
         if (!imageFile) throw new Error("Image manquante.");
 
-        await ensureReaderNetReady(request);
+        await loadScanModel(request, 'détecteur de bulles', DETECTION_DOWNLOAD_LABEL, async () => loadDetectionModel());
         searchLifecycleRef.current.commit(request.requestId, () => {
             setOcrStatus("Détection des bulles…");
         });
         const boxes = await detectBubbles(imageFile, { signal: request.signal });
         throwIfAborted(request.signal);
         if (!boxes?.length) {
-            throw new Error("Aucune bulle détectée par le pipeline ReaderNet.");
+            throw new Error("Aucune bulle détectée dans cette image.");
         }
 
-        await ensureOcrReady(request);
+        await loadScanModel(request, OCR_MODELS[OCR_SEARCH_MODEL_KEY].name, OCR_MODELS[OCR_SEARCH_MODEL_KEY].size, async () => loadOcrModel(OCR_SEARCH_MODEL_KEY));
         const pageBitmap = await createImageBitmap(imageFile);
         const bubbles = [];
 
@@ -408,11 +332,7 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
                 });
                 const crop = await createImageBitmap(pageBitmap, bbox.x, bbox.y, bbox.w, bbox.h);
                 throwIfAborted(request.signal);
-                const result = await runSearchCropOcr(
-                    crop,
-                    `search-indra-${request.requestId}-${index}`,
-                    request.signal
-                );
+                const result = await runOcr(OCR_SEARCH_MODEL_KEY, crop, { signal: request.signal });
                 throwIfAborted(request.signal);
                 const content = String(result?.text || '').trim();
                 if (!content) continue;
@@ -520,7 +440,6 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         setProgress(null);
         if (isNewSearch) {
             setResults([]);
-            setFeedbackGiven({});
             showFirstResults();
         }
 
@@ -570,7 +489,7 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
             });
         } catch (err) {
             if (searchLifecycleRef.current.isCurrent(request.requestId) && !isAbortError(err, request.signal)) {
-                const message = err?.response?.data?.error || err?.message || "Recherche OCR impossible.";
+                const message = err?.response || err?.code === 'ERR_NETWORK' ? getSearchErrorMessage(err) : err?.message || 'La recherche par image a échoué.';
                 toast.error(message);
                 setOcrStatus(message);
                 setSearchError(message);
@@ -601,8 +520,8 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         setSearchError(null);
         setProgress(null);
         if (isNewSearch) {
+            setSubmittedTerm(searchTerm.trim());
             setResults([]);
-            setFeedbackGiven({});
             showFirstResults();
         }
 
@@ -616,6 +535,9 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
                 });
                 const embedding = await generateF2llmBrowserQueryEmbedding(searchTerm, {
                     signal: request.signal,
+                }).catch((error) => {
+                    if (isAbortError(error, request.signal)) throw error;
+                    throw localFailure('Le calcul local a échoué', error);
                 });
                 throwIfAborted(request.signal);
                 searchLifecycleRef.current.commit(request.requestId, () => {
@@ -651,19 +573,14 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
                 setResults(prev => isNewSearch ? newResults : [...prev, ...newResults]);
                 setSettledTerm(searchTerm.trim());
 
-                if (useSemantic && pageToFetch === 1) {
-                    setTotalCount(newResults.length);
-                    setHasMore(false);
-                } else {
-                    setTotalCount(total);
-                    const previousCount = isNewSearch ? 0 : results.length;
-                    setHasMore(previousCount + newResults.length < total);
-                }
+                setIsPartial(response.data.partial === true);
+                setTotalCount(total);
+                setHasMore((isNewSearch ? 0 : results.length) + newResults.length < total);
             });
         } catch (err) {
             if (searchLifecycleRef.current.isCurrent(request.requestId) && !isAbortError(err, request.signal)) {
                 console.error("Erreur recherche", err);
-                setSearchError(err?.response?.data?.error || "Le moteur de recherche est momentanément indisponible.");
+                setSearchError(getSearchErrorMessage(err));
             }
         } finally {
             if (searchLifecycleRef.current.commit(request.requestId, () => { setIsLoading(false); setProgress(null); })) {
@@ -683,42 +600,17 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         fetchResults(query, nextPage, false);
     };
 
-    const handleFeedback = async (e, item, isRelevant) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const searchRequestId = searchLifecycleRef.current.currentRequestId();
-
-        if (feedbackGiven[item.id]) {
-            toast.info("Déjà voté.");
-            return;
-        }
-
-        try {
-            await submitSearchFeedback({
-                query: settledTerm ?? debouncedQuery,
-                doc_id: item.id,
-                doc_text: item.content,
-                is_relevant: isRelevant,
-                model_provider: localOnly ? 'f2llm-local-ft' : 'dual'
-            });
-
-            searchLifecycleRef.current.commit(searchRequestId, () => {
-                setFeedbackGiven(prev => ({ ...prev, [item.id]: true }));
-                toast.success("Merci pour votre retour !");
-            });
-        } catch (err) {
-            if (searchLifecycleRef.current.isCurrent(searchRequestId)) {
-                console.error("Feedback error", err);
-            }
-        }
-    };
-
     const handleSearchModeChange = (value) => {
         invalidateActiveSearch();
         setSearchMode(value);
         setPage(1);
         clearSearchResults();
         setOcrHasSearched(false);
+        setOcrStatus('');
+    };
+
+    const cancelScan = () => {
+        invalidateActiveSearch();
         setOcrStatus('');
     };
 
@@ -756,43 +648,22 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
         inputRef.current?.focus();
     };
 
-    const handleTomeChange = (value) => {
+    const applyFilters = (update) => {
+        // Keyword search follows the filters by itself; a semantic answer is asked again when one was on screen.
+        autoSemanticSearchRef.current = useSemantic && Boolean(submittedTerm);
         invalidateActiveSearch();
-        setSelectedTome(value);
+        update();
         setPage(1);
         clearSearchResults();
         setOcrHasSearched(false);
         setOcrStatus('');
     };
 
-    const handleArcChange = (value) => {
-        invalidateActiveSearch();
-        setSelectedArc(value);
-        setPage(1);
-        clearSearchResults();
-        setOcrHasSearched(false);
-        setOcrStatus('');
-    };
-
-    const updateSelectedCharacters = (updater) => {
-        invalidateActiveSearch();
-        setSelectedCharacters(updater);
-        setPage(1);
-        clearSearchResults();
-        setOcrHasSearched(false);
-        setOcrStatus('');
-    };
-
-    const resetFilters = () => {
-        invalidateActiveSearch();
+    const resetFilters = () => applyFilters(() => {
         setSelectedCharacters([]);
         setSelectedArc('all');
         setSelectedTome('all');
-        setPage(1);
-        clearSearchResults();
-        setOcrHasSearched(false);
-        setOcrStatus('');
-    };
+    });
 
     const mode = getSearchMode(searchMode);
     const firstOcrMatch = results[0]?.ocr?.matches?.[0] || null;
@@ -825,6 +696,8 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
                         onSubmit={handleManualSearch}
                         isLoading={isLoading}
                         progress={isLoading ? progress : null}
+                        placeholder={getSearchPlaceholder(mode, mangaSlug)}
+                        localSearchEnabled={LOCAL_SEARCH_ENABLED}
                         localOnly={localOnly}
                         onLocalOnlyChange={handleLocalOnlyChange}
                         localModelStatus={localModelStatus}
@@ -841,13 +714,13 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
                         filters={{
                             tomes,
                             selectedTome,
-                            onTomeChange: handleTomeChange,
+                            onTomeChange: value => applyFilters(() => setSelectedTome(value)),
                             arcs: arcSuggestions,
                             selectedArc,
-                            onArcChange: handleArcChange,
+                            onArcChange: value => applyFilters(() => setSelectedArc(value)),
                             characters: characterSuggestions,
                             selectedCharacters,
-                            onCharactersChange: updateSelectedCharacters,
+                            onCharactersChange: updater => applyFilters(() => setSelectedCharacters(updater)),
                             onReset: resetFilters,
                         }}
                     />
@@ -862,16 +735,16 @@ export default function SearchPage({ initialQuery = '', initialMode = '' }) {
                     term={settledTerm}
                     topOcrResult={topOcrResult}
                     isLoadingMore={isLoading}
+                    isPartial={useSemantic && isPartial}
                     isStale={isDebouncing}
                     hasMore={hasMore}
                     onLoadMore={loadMore}
-                    feedback={useSemantic ? { given: feedbackGiven, onVote: handleFeedback } : null}
                     error={searchError}
                     onRetry={handleManualSearch}
                     onTrySemantic={handleTrySemantic}
                     examples={useSemantic ? SEMANTIC_EXAMPLES[mangaSlug] || [] : []}
                     onExample={handleExample}
-                    scan={{ status: ocrStatus, progress, bubbleCount: ocrExtractedBubbles.length }}
+                    scan={{ status: ocrStatus, progress, bubbleCount: ocrExtractedBubbles.length, onCancel: cancelScan }}
                 />
             </div>
         </div>

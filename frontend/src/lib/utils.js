@@ -57,11 +57,6 @@ export function getCoverThumbnailUrl(url, width = 512) {
     return `${backendUrl}/covers/thumbnail?path=${encodeURIComponent(coverPath)}&width=${encodeURIComponent(width)}`;
 }
 
-export function getPageDisplayStatus(status) {
-    if (typeof status === 'string' && status.trim()) return status;
-    return 'unknown';
-}
-
 export const cropImage = (imageElement, rect) => {
     return new Promise((resolve, reject) => {
         if (!imageElement) {

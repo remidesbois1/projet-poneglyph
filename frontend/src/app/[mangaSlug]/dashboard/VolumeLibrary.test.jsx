@@ -47,7 +47,7 @@ describe('VolumeLibrary', () => {
         expect(screen.getByRole('status', { name: 'Chargement des tomes' })).toBeInTheDocument();
         expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(24);
         expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
-        expect(screen.queryByText('Aucun volume disponible')).not.toBeInTheDocument();
+        expect(screen.queryByText('Aucun tome disponible')).not.toBeInTheDocument();
     });
 
     it('sorts numerically without mutating the input and opens a tome through a native button', () => {
@@ -92,7 +92,7 @@ describe('VolumeLibrary', () => {
         setup({ tomes: makeTomes(50) });
         search('introuvable');
         expect(screen.getByText('Aucun tome trouvé')).toBeInTheDocument();
-        expect(screen.queryByText('Aucun volume disponible')).not.toBeInTheDocument();
+        expect(screen.queryByText('Aucun tome disponible')).not.toBeInTheDocument();
         expect(screen.queryByRole('navigation', { name: 'Pagination des tomes' })).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Réinitialiser la recherche' }));
         expect(tomeButtons()).toHaveLength(24);
@@ -187,11 +187,11 @@ describe('VolumeLibrary', () => {
 
     it('distinguishes an empty catalogue from a recoverable error', () => {
         const { props, rerender } = setup({ tomes: [], status: 'empty' });
-        expect(screen.getByText('Aucun volume disponible')).toBeInTheDocument();
+        expect(screen.getByText('Aucun tome disponible')).toBeInTheDocument();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         rerender(<VolumeLibrary {...props} status="error" error="Catalogue indisponible" />);
         expect(screen.getByRole('alert')).toHaveTextContent('Catalogue indisponible');
-        expect(screen.queryByText('Aucun volume disponible')).not.toBeInTheDocument();
+        expect(screen.queryByText('Aucun tome disponible')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
         expect(props.onRetry).toHaveBeenCalledOnce();
     });

@@ -10,6 +10,7 @@ import React, {
     useState,
 } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { clearAiKeys } from '../lib/aiKeys';
 
 export const AUTH_STATUS = Object.freeze({
     IDLE: 'idle',
@@ -58,6 +59,32 @@ function persistGuestMode(enabled) {
         }
     } catch {
         // Guest mode remains usable for the current tab when storage is unavailable.
+    }
+}
+
+const HAD_SESSION_KEY = 'poneglyph_had_session';
+const SUPABASE_TOKEN_KEY = /^sb-.+-auth-token$/;
+
+/**
+ * True once an account was used in this browser. Supabase deletes an expired token before anyone can see it,
+ * so this marker is what tells a member whose session ended from a visitor who never had an account.
+ */
+function readHadSession() {
+    if (typeof window === 'undefined') return false;
+
+    try {
+        return window.localStorage.getItem(HAD_SESSION_KEY) === 'true'
+            || Object.keys(window.localStorage).some((key) => SUPABASE_TOKEN_KEY.test(key));
+    } catch {
+        return false;
+    }
+}
+
+function persistHadSession() {
+    try {
+        window.localStorage.setItem(HAD_SESSION_KEY, 'true');
+    } catch {
+        // Without storage there is no persistent session to remember either.
     }
 }
 
@@ -115,6 +142,7 @@ export function AuthProvider({ children }) {
     const [roleStatus, setRoleStatus] = useState(ROLE_STATUS.IDLE);
     const [error, setError] = useState(null);
     const [roleError, setRoleError] = useState(null);
+    const [hadSession, setHadSession] = useState(false);
 
     const mountedRef = useRef(false);
     const authRequestRef = useRef(0);
@@ -126,6 +154,11 @@ export function AuthProvider({ children }) {
         guestRef.current = enabled;
         setIsGuest(enabled);
         persistGuestMode(enabled);
+    }, []);
+
+    const rememberSession = useCallback(() => {
+        setHadSession(true);
+        persistHadSession();
     }, []);
 
     const resetRoleState = useCallback(() => {
@@ -204,13 +237,14 @@ export function AuthProvider({ children }) {
             }
             return nextSession;
         });
+        rememberSession();
         setGuestState(false);
         setError(null);
         setAuthStatus(AUTH_STATUS.AUTHENTICATED);
         if (!preserveRole || roleUserIdRef.current !== userId) {
             scheduleRoleLoad(userId);
         }
-    }, [scheduleRoleLoad, setGuestState]);
+    }, [rememberSession, scheduleRoleLoad, setGuestState]);
 
     const applyNoSession = useCallback((guestMode = false) => {
         setSession(null);
@@ -271,6 +305,9 @@ export function AuthProvider({ children }) {
         setAuthStatus(AUTH_STATUS.LOADING);
         setError(null);
 
+        // Read before Supabase answers: it removes an expired token while it initializes.
+        if (readHadSession()) rememberSession();
+
         const guestMode = readGuestMode();
         guestRef.current = guestMode;
         setIsGuest(guestMode);
@@ -319,6 +356,7 @@ export function AuthProvider({ children }) {
         applyAuthenticatedSession,
         applyNoSession,
         clearExpiredSession,
+        rememberSession,
         resetRoleState,
         setGuestState,
         validateStoredSession,
@@ -326,6 +364,8 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         mountedRef.current = true;
+        // Reads the browser's stored session: nothing is known before mounting.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         void initializeAuth();
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -386,6 +426,7 @@ export function AuthProvider({ children }) {
     const signOut = useCallback(async () => {
         authRequestRef.current += 1;
         setGuestState(false);
+        clearAiKeys();
 
         try {
             return await supabase.auth.signOut();
@@ -403,6 +444,7 @@ export function AuthProvider({ children }) {
         isGuest,
         authStatus,
         roleStatus,
+        hadSession,
         loading,
         error,
         roleError,
@@ -415,6 +457,7 @@ export function AuthProvider({ children }) {
         isGuest,
         authStatus,
         roleStatus,
+        hadSession,
         loading,
         error,
         roleError,
@@ -428,6 +471,13 @@ export function AuthProvider({ children }) {
             {children}
         </AuthContext.Provider>
     );
+}
+
+/** Shows its children to a visitor as the guest mode does, without storing it or changing the rest of the site. */
+export function GuestScope({ children }) {
+    const auth = useAuth();
+    const value = useMemo(() => ({ ...auth, isGuest: true, authStatus: AUTH_STATUS.GUEST }), [auth]);
+    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

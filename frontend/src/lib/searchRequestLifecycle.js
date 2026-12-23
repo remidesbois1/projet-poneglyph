@@ -1,3 +1,4 @@
+// @ts-check
 export function createSearchRequestLifecycle() {
     let generation = 0;
     let activeController = null;

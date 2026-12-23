@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_STATUS, useAuth } from '@/context/AuthContext';
-import { useRouter } from 'next/navigation';
-import AuthenticatedLayout from './layout';
+import { usePathname, useRouter } from 'next/navigation';
+import AuthenticatedLayout, { metadata } from './layout';
 
 vi.mock('@/context/AuthContext', async (importOriginal) => {
     const actual = await importOriginal();
     return { ...actual, useAuth: vi.fn() };
 });
-vi.mock('next/navigation', () => ({ useRouter: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: vi.fn(), useRouter: vi.fn() }));
 
 describe('AuthenticatedLayout', () => {
     let push;
@@ -17,6 +17,7 @@ describe('AuthenticatedLayout', () => {
         vi.clearAllMocks();
         push = vi.fn();
         useRouter.mockReturnValue({ push });
+        usePathname.mockReturnValue('/one-piece/moderation');
     });
 
     it('renders a loading state while authentication initializes', () => {
@@ -68,8 +69,9 @@ describe('AuthenticatedLayout', () => {
     });
 
     it.each([AUTH_STATUS.AUTHENTICATED, AUTH_STATUS.GUEST])(
-        'renders children for %s access',
+        'renders the reader for %s access',
         (authStatus) => {
+            usePathname.mockReturnValue('/one-piece/annotate/271');
             useAuth.mockReturnValue({
                 authStatus,
                 loading: false,
@@ -83,4 +85,39 @@ describe('AuthenticatedLayout', () => {
             expect(push).not.toHaveBeenCalled();
         }
     );
+
+    it('keeps the connected space out of search engines', () => {
+        expect(metadata.robots).toEqual({ index: false });
+    });
+});
+
+describe('login wall around the public reader', () => {
+    const visitor = { authStatus: AUTH_STATUS.UNAUTHENTICATED, hadSession: false, isGuest: false, loading: false, error: null, retry: vi.fn() };
+    let push;
+
+    beforeEach(() => {
+        push = vi.fn();
+        useRouter.mockReturnValue({ push });
+        useAuth.mockReturnValue(visitor);
+    });
+
+    it.each([
+        ['another route of the connected space', '/one-piece/moderation', {}],
+        ['a stored guest mode outside the reader', '/one-piece/my-submissions', { authStatus: AUTH_STATUS.GUEST, isGuest: true }],
+        ['a route that only starts like the reader', '/one-piece/annotate', {}],
+        ['a member whose session ended', '/one-piece/annotate/271', { hadSession: true }],
+    ])('keeps the login page for %s', (_, pathname, state) => {
+        usePathname.mockReturnValue(pathname);
+        useAuth.mockReturnValue({ ...visitor, ...state });
+        render(<AuthenticatedLayout><div>Page floutée</div></AuthenticatedLayout>);
+        expect(screen.queryByText('Page floutée')).not.toBeInTheDocument();
+        expect(push).toHaveBeenCalledWith('/login?next=%2F');
+    });
+
+    it('keeps the outage message when the session cannot be checked', () => {
+        usePathname.mockReturnValue('/one-piece/annotate/271');
+        useAuth.mockReturnValue({ ...visitor, authStatus: AUTH_STATUS.ERROR });
+        render(<AuthenticatedLayout><div>Page floutée</div></AuthenticatedLayout>);
+        expect(screen.getByRole('alert')).toHaveTextContent('Connexion indisponible');
+    });
 });

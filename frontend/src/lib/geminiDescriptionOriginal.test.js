@@ -6,7 +6,9 @@ vi.mock('@google/generative-ai', () => ({
 }));
 vi.mock('./utils', () => ({ cropImage: mocks.crop }));
 vi.mock('./aiModelConfig', () => ({ getAiModelConfig: vi.fn().mockResolvedValue({ model_description: 'gemini-description', gemini_thinking_level: 'default' }) }));
-vi.mock('./promptConfig', () => ({ getPrompt: vi.fn().mockResolvedValue('prompt') }));
+vi.mock('./promptConfig', () => ({
+    getPrompt: vi.fn(async (key, { seriesTitle } = {}) => seriesTitle ? `prompt ${seriesTitle}` : 'prompt'),
+}));
 
 import { generateGeminiEmbedding, generatePageDescription } from './geminiClient';
 
@@ -16,10 +18,10 @@ describe('Gemini original page blobs', () => {
     it('sends original bytes and MIME unchanged to description generation', async () => {
         const description = { content: 'Action visible', metadata: { arc: '', characters: [] } };
         mocks.generate.mockResolvedValue({ response: { text: () => JSON.stringify(description) } });
-        await expect(generatePageDescription(new Blob(['original'], { type: 'image/png' }), 'google-key'))
+        await expect(generatePageDescription(new Blob(['original'], { type: 'image/png' }), 'google-key', { seriesTitle: 'Naruto' }))
             .resolves.toEqual({ data: description });
         expect(mocks.generate).toHaveBeenCalledWith([
-            'prompt\n\nprompt',
+            'prompt Naruto\n\nprompt',
             { inlineData: { data: 'b3JpZ2luYWw=', mimeType: 'image/png' } },
         ]);
         expect(mocks.crop).not.toHaveBeenCalled();

@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Frontend
 
-## Getting Started
+Site Next.js (App Router, JavaScript) et shell Tauri de l’application de bureau. L’installation et les variables sont décrites dans le [README principal](../README.md).
 
-First, run the development server:
+## Commandes
+
+À lancer depuis la racine du dépôt :
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run dev:web                      # http://localhost:3000
+npm test --workspace=frontend
+npm run lint
+npm run typecheck
+npm run build --workspace=frontend
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`dev` et `build` copient d’abord les fichiers d’ONNX Runtime dans `public/onnx/`. Ce dossier est généré et ignoré par git.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Organisation
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Dossier | Contenu |
+| --- | --- |
+| `src/app/` | Pages et routes serveur. `[mangaSlug]/(authenticated)/` demande une session |
+| `src/app/api/` | Relais DeepSeek et Mistral, modèle de tri des pages |
+| `src/components/` | Composants ; `ui/` contient les éléments de base |
+| `src/context/`, `src/hooks/` | Session, série courante, workers, logique de l’éditeur |
+| `src/lib/` | Client de l’API, moteurs OCR, logique sans React |
+| `src/workers/` | Modèles exécutés hors du fil principal |
+| `src-tauri/` | Application de bureau, en Rust |
 
-## Learn More
+Les tests sont à côté du code, en `*.test.js` ou `*.test.jsx`.
 
-To learn more about Next.js, take a look at the following resources:
+## Modèles dans le navigateur
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Worker | Usage |
+| --- | --- |
+| `detection.worker.js` | Cases, bulles et ordre de lecture (ReaderNet) |
+| `indra.worker.js` | OCR par défaut, en WASM |
+| `ocr.worker.js` | PP-OCRv6 |
+| Workers Surya, Falcon et LightOnOCR 3 | OCR en WebGPU |
+| `f2llm.worker.js` | Vecteur de la requête pour la recherche locale |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Les modèles viennent de Hugging Face, à la révision indiquée dans `packages/shared/src/model-registry.json`. Pour essayer une version locale, utiliser les variables `NEXT_PUBLIC_*_MODEL_BASE` de [`.env.example`](.env.example).
 
-## Deploy on Vercel
+## Application de bureau
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm run tauri dev --workspace=frontend
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+L’application affiche le site et lance le serveur OCR de [`desktop_backend/`](../desktop_backend/README.md). Pour qu’elle utilise le frontend local, l’API locale et le frontend doivent déjà tourner.

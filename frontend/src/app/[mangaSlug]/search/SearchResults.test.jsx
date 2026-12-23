@@ -21,9 +21,9 @@ const semanticPage = (id, similarity) => ({
 function setup(overrides = {}) {
     const props = {
         view: 'results', mode: getSearchMode('keyword'), mangaSlug: 'one-piece', results: [], totalCount: 0, term: 'luffy',
-        topOcrResult: null, isLoadingMore: false, isStale: false, hasMore: false, onLoadMore: vi.fn(), feedback: null,
+        topOcrResult: null, isLoadingMore: false, isStale: false, hasMore: false, onLoadMore: vi.fn(),
         error: null, onRetry: vi.fn(), onTrySemantic: vi.fn(), examples: [], onExample: vi.fn(),
-        scan: { status: '', progress: null, bubbleCount: 0 },
+        scan: { status: '', progress: null, bubbleCount: 0, onCancel: vi.fn() },
         ...overrides,
     };
     return { ...render(<SearchResults {...props} />), props };
@@ -67,10 +67,13 @@ describe('SearchResults', () => {
         expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
-    it('describes the progress of an image scan', () => {
-        setup({ view: 'loading', mode: getSearchMode('ocr'), scan: { status: 'Lecture des bulles · 3 / 12', progress: 0.25, bubbleCount: 0 } });
+    it('describes the progress of an image scan, which can be cancelled', () => {
+        const onCancel = vi.fn();
+        setup({ view: 'loading', mode: getSearchMode('ocr'), scan: { status: 'Lecture des bulles · 3 / 12', progress: 0.25, bubbleCount: 0, onCancel } });
         expect(screen.getByRole('status')).toHaveTextContent('Lecture de votre image');
         expect(screen.getByRole('status')).toHaveTextContent('Lecture des bulles · 3 / 12');
+        fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+        expect(onCancel).toHaveBeenCalledTimes(1);
     });
 
     it('lists bubbles with their place, a link to the page and the searched words highlighted', () => {
@@ -91,22 +94,14 @@ describe('SearchResults', () => {
         expect(screen.getByRole('status')).toHaveTextContent(/1\s*bulle pour/);
     });
 
-    it('shows semantic pages with their score and collects one relevance vote per page', () => {
-        const onVote = vi.fn();
-        const results = [semanticPage(1371, 0.921875), semanticPage(1361, 0.6)];
-        setup({ mode: getSearchMode('semantic'), results, totalCount: 2, term: 'zoro contre mihawk', feedback: { given: { 'page-1361': true }, onVote } });
+    it('shows semantic pages with their score and nothing to click but the page itself', () => {
+        setup({ mode: getSearchMode('semantic'), results: [semanticPage(1371, 0.921875), semanticPage(1361, 0.6)], totalCount: 2, term: 'zoro contre mihawk' });
 
-        const [first, second] = screen.getAllByRole('listitem');
+        const [first] = screen.getAllByRole('listitem');
         expect(within(first).getByRole('link')).toHaveAttribute('href', '/one-piece/annotate/1371?from=search');
         expect(within(first).getByRole('img')).toHaveAttribute('data-thumbnail', 'true');
         expect(within(first).getByText('92 %')).toBeInTheDocument();
-        fireEvent.click(within(first).getByRole('button', { name: 'Résultat pertinent' }));
-        expect(onVote).toHaveBeenLastCalledWith(expect.anything(), results[0], true);
-        fireEvent.click(within(first).getByRole('button', { name: 'Résultat non pertinent' }));
-        expect(onVote).toHaveBeenLastCalledWith(expect.anything(), results[0], false);
-
-        expect(within(second).getByText('Merci pour votre retour')).toBeInTheDocument();
-        expect(within(second).queryByRole('button')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('loads the next page on demand and replaces the button with placeholders meanwhile', () => {

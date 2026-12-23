@@ -9,7 +9,8 @@
   font-display: swap;
 }
 @custom-variant dark (&:is(.dark *));
-@custom-variant poneglyph-app (&:is(.poneglyph-app *));
+/* Menus and dialogs render in a portal, outside .poneglyph-app: their content carries .poneglyph-portal instead. */
+@custom-variant poneglyph-app (&:is(.poneglyph-app *, .poneglyph-portal *));
 
 :root {
   color: var(--color-text-dark);
@@ -176,7 +177,7 @@
     color: #e7eefc;
     background:
       linear-gradient(180deg, rgba(3, 10, 19, 0.82), rgba(3, 10, 19, 0.96)),
-      url('/landing/poneglyph-app-bg.png') center / cover fixed,
+      url('/landing/poneglyph-app-bg.webp') center / cover fixed,
       #030a13;
   }
 
@@ -252,147 +253,129 @@
     box-shadow: 0 16px 40px rgba(61, 134, 255, 0.32);
   }
 
-  .poneglyph-app {
-    --background: #030a13;
-    --foreground: #e7eefc;
-    --card: #071625;
-    --card-foreground: #e7eefc;
-    --popover: #071625;
-    --popover-foreground: #e7eefc;
-    --secondary: rgba(255, 255, 255, 0.08);
-    --secondary-foreground: #dbeafe;
-    --muted: rgba(255, 255, 255, 0.08);
-    --muted-foreground: #94a3b8;
-    --accent: rgba(61, 134, 255, 0.16);
-    --accent-foreground: #dbeafe;
-    --border: rgba(255, 255, 255, 0.12);
-    --input: rgba(255, 255, 255, 0.14);
-    --ring: rgba(141, 187, 255, 0.48);
-  }
-
-  .poneglyph-app [class~="bg-white"],
-  .poneglyph-app [class~="bg-slate-50"],
-  .poneglyph-app [class~="bg-slate-50/30"],
-  .poneglyph-app [class~="bg-slate-50/50"],
-  .poneglyph-app [class~="bg-slate-50/60"],
-  .poneglyph-app [class~="bg-slate-50/70"],
-  .poneglyph-app [class~="bg-slate-50/80"],
-  .poneglyph-app [class~="bg-slate-100"],
-  .poneglyph-app [class~="bg-slate-200"],
-  .poneglyph-app [class~="bg-slate-200/50"],
-  .poneglyph-app [class~="bg-white/80"],
-  .poneglyph-app [class~="bg-white/90"],
-  .poneglyph-app [class~="bg-white/95"],
-  .poneglyph-app [class~="bg-blue-50"],
-  .poneglyph-app [class~="bg-blue-50/20"],
-  .poneglyph-app [class~="bg-blue-50/30"],
-  .poneglyph-app [class~="bg-blue-50/80"],
-  .poneglyph-app [class~="bg-blue-100"],
-  .poneglyph-app [class~="bg-indigo-50"],
-  .poneglyph-app [class~="bg-indigo-50/30"],
-  .poneglyph-app [class~="bg-indigo-50/80"],
-  .poneglyph-app [class~="bg-indigo-100"],
-  .poneglyph-app [class~="bg-emerald-50"],
-  .poneglyph-app [class~="bg-emerald-50/20"],
-  .poneglyph-app [class~="bg-emerald-50/80"],
-  .poneglyph-app [class~="bg-emerald-100"],
-  .poneglyph-app [class~="bg-green-50"],
-  .poneglyph-app [class~="bg-green-50/20"],
-  .poneglyph-app [class~="bg-green-100"],
-  .poneglyph-app [class~="bg-amber-50"],
-  .poneglyph-app [class~="bg-amber-50/20"],
-  .poneglyph-app [class~="bg-amber-50/80"],
-  .poneglyph-app [class~="bg-amber-100"],
-  .poneglyph-app [class~="bg-red-50"],
-  .poneglyph-app [class~="bg-red-50/20"],
-  .poneglyph-app [class~="bg-red-50/80"],
-  .poneglyph-app [class~="bg-red-100"],
-  .poneglyph-app [class~="bg-purple-100"],
-  .poneglyph-app [class~="bg-rose-100"],
-  .poneglyph-app [class~="bg-cyan-100"],
-  .poneglyph-app [class~="bg-orange-100"],
-  .poneglyph-app [class~="bg-gray-50"],
-  .poneglyph-app [class~="bg-gray-100"],
-  .poneglyph-app [class~="bg-zinc-50"],
-  .poneglyph-app [class~="bg-neutral-50"] {
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-white"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-50/30"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-50/50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-50/60"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-50/70"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-50/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-slate-200/50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-white/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-white/90"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-white/95"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-blue-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-blue-50/20"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-blue-50/30"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-blue-50/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-blue-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-indigo-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-indigo-50/30"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-indigo-50/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-indigo-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-emerald-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-emerald-50/20"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-emerald-50/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-emerald-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-green-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-green-50/20"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-green-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-amber-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-amber-50/20"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-amber-50/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-amber-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-red-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-red-50/20"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-red-50/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-red-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-purple-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-rose-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-cyan-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-orange-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-gray-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-gray-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-zinc-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="bg-neutral-50"] {
     background-color: rgba(9, 27, 45, 0.76);
   }
 
-  .poneglyph-app [class~="hover:bg-slate-50"]:hover,
-  .poneglyph-app [class~="hover:bg-slate-100"]:hover,
-  .poneglyph-app [class~="hover:bg-gray-50"]:hover,
-  .poneglyph-app [class~="hover:bg-gray-100"]:hover,
-  .poneglyph-app [class~="hover:bg-white"]:hover {
+  :is(.poneglyph-app, .poneglyph-portal) [class~="hover:bg-slate-50"]:hover,
+  :is(.poneglyph-app, .poneglyph-portal) [class~="hover:bg-slate-100"]:hover,
+  :is(.poneglyph-app, .poneglyph-portal) [class~="hover:bg-gray-50"]:hover,
+  :is(.poneglyph-app, .poneglyph-portal) [class~="hover:bg-gray-100"]:hover,
+  :is(.poneglyph-app, .poneglyph-portal) [class~="hover:bg-white"]:hover {
     background-color: rgba(255, 255, 255, 0.1);
   }
 
-  .poneglyph-app [class~="border-slate-50"],
-  .poneglyph-app [class~="border-slate-100"],
-  .poneglyph-app [class~="border-slate-100/50"],
-  .poneglyph-app [class~="border-slate-100/60"],
-  .poneglyph-app [class~="border-slate-100/80"],
-  .poneglyph-app [class~="border-slate-200"],
-  .poneglyph-app [class~="border-slate-200/60"],
-  .poneglyph-app [class~="border-slate-200/70"],
-  .poneglyph-app [class~="border-blue-100"],
-  .poneglyph-app [class~="border-blue-200"],
-  .poneglyph-app [class~="border-blue-300"],
-  .poneglyph-app [class~="border-blue-400"],
-  .poneglyph-app [class~="border-indigo-100"],
-  .poneglyph-app [class~="border-indigo-200"],
-  .poneglyph-app [class~="border-indigo-300"],
-  .poneglyph-app [class~="border-indigo-400"],
-  .poneglyph-app [class~="border-emerald-100"],
-  .poneglyph-app [class~="border-emerald-200"],
-  .poneglyph-app [class~="border-emerald-300"],
-  .poneglyph-app [class~="border-emerald-400"],
-  .poneglyph-app [class~="border-green-100"],
-  .poneglyph-app [class~="border-green-200"],
-  .poneglyph-app [class~="border-green-400"],
-  .poneglyph-app [class~="border-amber-100"],
-  .poneglyph-app [class~="border-amber-200"],
-  .poneglyph-app [class~="border-amber-400"],
-  .poneglyph-app [class~="border-red-100"],
-  .poneglyph-app [class~="border-red-200"],
-  .poneglyph-app [class~="border-red-400"],
-  .poneglyph-app [class~="border-purple-400"],
-  .poneglyph-app [class~="border-rose-400"],
-  .poneglyph-app [class~="border-cyan-400"],
-  .poneglyph-app [class~="border-orange-400"],
-  .poneglyph-app [class~="border-gray-100"],
-  .poneglyph-app [class~="border-gray-200"],
-  .poneglyph-app [class~="border-zinc-200"] {
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-100/50"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-100/60"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-100/80"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-200/60"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-slate-200/70"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-blue-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-blue-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-blue-300"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-blue-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-indigo-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-indigo-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-indigo-300"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-indigo-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-emerald-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-emerald-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-emerald-300"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-emerald-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-green-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-green-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-green-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-amber-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-amber-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-amber-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-red-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-red-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-red-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-purple-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-rose-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-cyan-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-orange-400"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-gray-100"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-gray-200"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="border-zinc-200"] {
     border-color: rgba(255, 255, 255, 0.12);
   }
 
-  .poneglyph-app [class~="text-slate-900"],
-  .poneglyph-app [class~="text-slate-800"],
-  .poneglyph-app [class~="text-slate-700"],
-  .poneglyph-app [class~="text-gray-900"],
-  .poneglyph-app [class~="text-gray-800"],
-  .poneglyph-app [class~="text-gray-700"],
-  .poneglyph-app [class~="text-zinc-700"] {
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-slate-900"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-slate-800"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-slate-700"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-gray-900"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-gray-800"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-gray-700"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-zinc-700"] {
     color: #e7eefc;
   }
 
-  .poneglyph-app [class~="text-slate-600"],
-  .poneglyph-app [class~="text-slate-500"],
-  .poneglyph-app [class~="text-gray-600"],
-  .poneglyph-app [class~="text-gray-500"],
-  .poneglyph-app [class~="text-zinc-600"] {
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-slate-600"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-slate-500"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-gray-600"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-gray-500"],
+  :is(.poneglyph-app, .poneglyph-portal) [class~="text-zinc-600"] {
     color: #a9bddb;
   }
 
-  .poneglyph-app input,
-  .poneglyph-app textarea,
-  .poneglyph-app select {
+  :is(.poneglyph-app, .poneglyph-portal) input,
+  :is(.poneglyph-app, .poneglyph-portal) textarea,
+  :is(.poneglyph-app, .poneglyph-portal) select {
     background-color: rgba(4, 13, 24, 0.72);
     border-color: rgba(141, 187, 255, 0.22);
     color: #eef5ff;
   }
 
-  .poneglyph-app input::placeholder,
-  .poneglyph-app textarea::placeholder {
+  :is(.poneglyph-app, .poneglyph-portal) input::placeholder,
+  :is(.poneglyph-app, .poneglyph-portal) textarea::placeholder {
     color: rgba(203, 213, 225, 0.62);
   }
 

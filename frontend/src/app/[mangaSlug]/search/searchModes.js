@@ -23,7 +23,7 @@ export const SEARCH_MODES = [
         Icon: Sparkles,
         stone: 'Rio Poneglyph',
         tagline: 'déchiffrer l’histoire à travers les concepts et les souvenirs.',
-        placeholder: 'Ex : première rencontre entre Luffy et Sanji…',
+        placeholder: 'Décrivez une scène, un lieu, une émotion…',
         theme: {
             '--mode': '#ff8f85',
             '--mode-strong': '#a11010',
@@ -37,7 +37,7 @@ export const SEARCH_MODES = [
         label: 'Visuelle',
         Icon: ScanText,
         stone: 'Poneglyph Doré',
-        tagline: 'retrouver une page depuis une image ou un crop.',
+        tagline: 'retrouver une page depuis une image ou un extrait.',
         placeholder: '',
         theme: {
             '--mode': '#f6c945',
@@ -62,3 +62,9 @@ export const SEMANTIC_EXAMPLES = {
         'Sanji nourrit Gin au Baratie',
     ],
 };
+
+/** Suggests a scene of this very series when one is known. */
+export function getSearchPlaceholder(mode, mangaSlug) {
+    const example = mode.id === 'semantic' && SEMANTIC_EXAMPLES[mangaSlug]?.[0];
+    return example ? `Ex : ${example}…` : mode.placeholder;
+}

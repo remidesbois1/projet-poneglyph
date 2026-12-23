@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { ArrowRight, Check, ChevronRight, Cpu, ImageUp, Loader2, ScanText, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem } from '@/components/ui/command';
@@ -8,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { DETECTION_DOWNLOAD_LABEL, OCR_MODELS } from '@/lib/ocrModels';
 import { cn } from '@/lib/utils';
 
 const FIELD = 'relative flex items-center gap-3 overflow-hidden rounded-xl border bg-[#071625] transition-[border-color,box-shadow,background-color] duration-300';
@@ -25,7 +27,7 @@ function ProgressEdge({ value }) {
     );
 }
 
-function QueryField({ mode, query, inputRef, onChange, onClear, onSubmit, isLoading, progress }) {
+function QueryField({ mode, placeholder, query, inputRef, onChange, onClear, onSubmit, isLoading, progress }) {
     return (
         <div role="search" className={cn(FIELD, 'min-h-14 border-(--mode)/25 pl-4 pr-1.5 focus-within:border-(--mode)/55 focus-within:shadow-[0_0_0_3px_rgb(var(--mode-rgb)/0.12)]')}>
             {isLoading
@@ -43,8 +45,8 @@ function QueryField({ mode, query, inputRef, onChange, onClear, onSubmit, isLoad
                 enterKeyHint="search"
                 autoComplete="off"
                 aria-label={`Recherche en mode ${mode.label.toLowerCase()}`}
-                placeholder={mode.placeholder}
-                className="h-14 min-w-0 flex-1 !border-0 !bg-transparent text-base text-white outline-none placeholder:text-slate-500"
+                placeholder={placeholder}
+                className="h-14 min-w-0 flex-1 !border-0 !bg-transparent text-base text-white outline-none placeholder:text-slate-400"
             />
             {query && (
                 <button type="button" aria-label="Effacer la recherche" onClick={onClear} className={ICON_BUTTON}>
@@ -238,26 +240,31 @@ function SearchFilters({ filters, theme }) {
 }
 
 /** Field, filters and mode options. Presentation only: every search decision stays in SearchClient. */
-export default function SearchConsole({ mode, query, inputRef, onQueryChange, onClearQuery, onSubmit, isLoading, progress, localOnly, onLocalOnlyChange, localModelStatus, image, filters }) {
+export default function SearchConsole({ mode, placeholder, query, inputRef, onQueryChange, onClearQuery, onSubmit, isLoading, progress, localSearchEnabled, localOnly, onLocalOnlyChange, localModelStatus, image, filters }) {
     return (
         <div className="mx-auto w-full max-w-3xl rounded-2xl border border-(--mode)/25 bg-[#071625]/92 p-2 shadow-[0_24px_80px_rgba(0,0,0,0.38),0_0_45px_rgb(var(--mode-rgb)/0.08)] backdrop-blur-xl transition-[border-color,box-shadow] duration-500">
             {mode.id === 'ocr'
                 ? <ImageField image={image} onSubmit={onSubmit} isLoading={isLoading} progress={progress} />
-                : <QueryField mode={mode} query={query} inputRef={inputRef} onChange={onQueryChange} onClear={onClearQuery} onSubmit={onSubmit} isLoading={isLoading} progress={progress} />}
+                : <QueryField mode={mode} placeholder={placeholder} query={query} inputRef={inputRef} onChange={onQueryChange} onClear={onClearQuery} onSubmit={onSubmit} isLoading={isLoading} progress={progress} />}
 
             <div className="flex flex-wrap items-center gap-2 px-1.5 pb-0.5 pt-2.5 text-xs text-slate-400">
                 <SearchFilters filters={filters} theme={mode.theme} />
 
                 <div className="ml-auto flex min-w-0 items-center gap-2 pl-2">
                     {mode.id === 'keyword' && <span className="hidden sm:inline">Résultats pendant la frappe</span>}
-                    {mode.id === 'semantic' && (
+                    {mode.id === 'semantic' && !localOnly && (
+                        <Link href="/confidentialite" prefetch={false} className="truncate underline decoration-white/25 underline-offset-4 transition-colors hover:text-white">
+                            Requête transmise à Voyage AI et Google
+                        </Link>
+                    )}
+                    {mode.id === 'semantic' && localSearchEnabled && (
                         <label
                             htmlFor="local-only-search"
-                            title="L’embedding de votre requête est calculé dans le navigateur avec F2LLM."
+                            title="Votre requête est convertie dans le navigateur par le modèle F2LLM, sans passer par Voyage AI ni Google. 637 Mo à télécharger la première fois."
                             className="flex h-8 min-w-0 cursor-pointer items-center gap-2 text-slate-300"
                         >
                             <Cpu aria-hidden="true" className="size-3.5 shrink-0 text-slate-400" />
-                            <span className="truncate">{(localOnly && localModelStatus) || 'Calcul local'}</span>
+                            <span className="truncate">{(localOnly && localModelStatus) || 'Calcul local · 637 Mo'}</span>
                             <Switch
                                 id="local-only-search"
                                 checked={localOnly}
@@ -269,7 +276,7 @@ export default function SearchConsole({ mode, query, inputRef, onQueryChange, on
                     {mode.id === 'ocr' && (
                         <span className="flex min-w-0 items-center gap-1.5">
                             <Cpu aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate">Lecture dans votre navigateur</span>
+                            <span className="truncate" title="Téléchargés au premier scan, puis gardés en cache par le navigateur.">Lecture dans votre navigateur · modèles de {DETECTION_DOWNLOAD_LABEL} et {OCR_MODELS.indraBubble.size}</span>
                         </span>
                     )}
                 </div>

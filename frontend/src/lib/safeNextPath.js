@@ -1,3 +1,4 @@
+// @ts-check
 const PLACEHOLDER_ORIGIN = 'https://internal.invalid';
 
 // router.push() executes `javascript:` URLs and follows foreign origins,

@@ -230,8 +230,8 @@ export default function VolumeLibrary({ mangaTitle, tomes, status, error, onRetr
                     ) : tomes.length === 0 ? (
                         <div className="flex min-h-64 flex-col items-center justify-center px-4 py-10 text-center">
                             <BookOpen aria-hidden="true" className="size-8 text-slate-400" strokeWidth={1.5} />
-                            <p className="mt-4 font-semibold text-slate-100">Aucun volume disponible</p>
-                            <p className="mt-2 text-sm text-slate-400">Les volumes publiés apparaîtront ici.</p>
+                            <p className="mt-4 font-semibold text-slate-100">Aucun tome disponible</p>
+                            <p className="mt-2 text-sm text-slate-400">Les tomes publiés apparaîtront ici.</p>
                         </div>
                     ) : filteredTomes.length === 0 ? (
                         <div className="flex min-h-64 flex-col items-center justify-center px-4 py-10 text-center">

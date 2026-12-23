@@ -261,7 +261,7 @@ export async function analyzeBubble(imageSource, coordinates, apiKey) {
     }
 }
 
-export async function generatePageDescription(imageSource, apiKey) {
+export async function generatePageDescription(imageSource, apiKey, { seriesTitle } = {}) {
     if (!apiKey) throw new Error("Clé API manquante");
 
     let blob;
@@ -295,7 +295,7 @@ export async function generatePageDescription(imageSource, apiKey) {
     };
 
     try {
-        const prompt = `${await getPrompt('page_description')}\n\n${await getPrompt('strict_json_suffix')}`;
+        const prompt = `${await getPrompt('page_description', { seriesTitle })}\n\n${await getPrompt('strict_json_suffix')}`;
         const result = await model.generateContent([prompt, imagePart]);
         const response = await result.response;
         const text = response.text();
@@ -360,45 +360,6 @@ export async function generateGeminiEmbedding(text, imageSource, apiKey) {
     }
 }
 
-export async function generateGeminiImageEmbedding(imageBlob, apiKey) {
-    if (!apiKey) throw new Error("Cle API manquante");
-    if (!imageBlob) throw new Error("Image manquante");
-
-    const base64Data = await blobToBase64(imageBlob);
-
-    try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent?key=${apiKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                content: {
-                    parts: [
-                        {
-                            inlineData: {
-                                mimeType: imageBlob.type || "image/jpeg",
-                                data: base64Data
-                            }
-                        }
-                    ]
-                },
-                taskType: "RETRIEVAL_QUERY"
-            })
-        });
-
-        if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.error?.message || "Erreur Gemini Embedding");
-        }
-
-        const res = await response.json();
-        return res.embedding.values;
-    } catch (error) {
-        handleGeminiError(error);
-        console.error("Gemini Image Embedding Error:", error);
-        throw error;
-    }
-}
-
 export async function generateOneShotBubbles(imageSource, apiKey) {
     if (!apiKey) throw new Error("Clé API manquante");
     const config = await getAiModelConfig();
@@ -448,43 +409,6 @@ export async function generateOneShotBubbles(imageSource, apiKey) {
     } catch (error) {
         handleGeminiError(error);
         console.error("Gemini API One-Shot Error:", error);
-        throw error;
-    }
-}
-
-export async function generatePageOcrBboxes(imageBlob, apiKey) {
-    if (!apiKey) throw new Error("Cle API manquante");
-    if (!imageBlob) throw new Error("Image manquante");
-
-    const config = await getAiModelConfig();
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-        model: config.model_ocr,
-        generationConfig: getGeminiGenerationConfig(config, { responseMimeType: "application/json" })
-    });
-
-    const base64Data = await blobToBase64(imageBlob);
-    const imagePart = {
-        inlineData: {
-            data: base64Data,
-            mimeType: imageBlob.type || "image/jpeg",
-        },
-    };
-
-    try {
-        const prompt = `${await getPrompt('ocr_page_bbox')}\n\n${await getPrompt('strict_json_suffix')}`;
-        const result = await model.generateContent([prompt, imagePart]);
-        const response = await result.response;
-        const data = parseModelJson(response.text(), "OCR recherche Gemini");
-        return {
-            data: {
-                bubbles: normalizeGeneratedBubbles(data),
-                raw: data,
-            }
-        };
-    } catch (error) {
-        handleGeminiError(error);
-        console.error("Gemini OCR Search Error:", error);
         throw error;
     }
 }

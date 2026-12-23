@@ -1,6 +1,9 @@
 import { Geist, Geist_Mono } from "next/font/google";
+import NextTopLoader from 'nextjs-toploader';
 import "./globals.css";
-import { Providers } from "../components/providers";
+import { Providers } from "@/components/providers";
+import { Toaster } from "@/components/ui/sonner";
+import { SITE_DESCRIPTION, SITE_URL } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,12 +16,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  metadataBase: new URL('https://poneglyph.fr'),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "Projet Poneglyph",
     template: "%s | Projet Poneglyph"
   },
-  description: "Retrouvez la page que vous cherchez. Une citation ? Un combat ? Décrivez ce que vous cherchez pour tomber pile sur la bonne page de manga.",
+  description: SITE_DESCRIPTION,
   icons: {
     icon: [
       { url: '/favicon.ico' },
@@ -32,9 +35,6 @@ export const metadata = {
   },
   manifest: '/manifest.json',
 };
-
-import NextTopLoader from 'nextjs-toploader';
-import { Toaster } from "@/components/ui/sonner";
 
 export default function RootLayout({ children }) {
   return (

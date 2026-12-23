@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowRight, BookOpen, Check, Loader2, RefreshCcw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { AlertCircle, ArrowRight, BookOpen, Loader2, RefreshCcw, Sparkles } from 'lucide-react';
 import SearchPageImage from '@/components/SearchPageImage';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -149,7 +149,7 @@ function BubbleCard({ item, href, term, delay }) {
     );
 }
 
-function PageCard({ item, href, delay, feedback }) {
+function PageCard({ item, href, delay }) {
     const place = parsePlace(item.context);
     const score = item.similarity > 0 ? Math.round(item.similarity * 100) : null;
     const matchedCount = item.ocr?.matches?.length || 0;
@@ -173,26 +173,6 @@ function PageCard({ item, href, delay, feedback }) {
                     )}
                 </span>
             </Link>
-
-            {feedback && (
-                <div className="flex min-h-10 items-center justify-between gap-2 border-t border-white/8 py-1 pl-3 pr-1.5 text-xs text-slate-400 sm:pl-3.5">
-                    {feedback.given ? (
-                        <span className="flex items-center gap-1.5 text-emerald-300"><Check aria-hidden="true" className="size-3.5" /> Merci pour votre retour</span>
-                    ) : (
-                        <>
-                            <span>Pertinent ?</span>
-                            <span className="flex gap-0.5">
-                                <button type="button" aria-label="Résultat pertinent" title="Pertinent" onClick={event => feedback.onVote(event, item, true)} className={cn('flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-emerald-400/10 hover:text-emerald-300', FOCUS)}>
-                                    <ThumbsUp aria-hidden="true" className="size-3.5" />
-                                </button>
-                                <button type="button" aria-label="Résultat non pertinent" title="Non pertinent" onClick={event => feedback.onVote(event, item, false)} className={cn('flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-red-400/10 hover:text-red-300', FOCUS)}>
-                                    <ThumbsDown aria-hidden="true" className="size-3.5" />
-                                </button>
-                            </span>
-                        </>
-                    )}
-                </div>
-            )}
         </li>
     );
 }
@@ -296,7 +276,7 @@ function ResultSkeletons({ pages, count = 8 }) {
     ));
 }
 
-function ScanProgress({ status, progress }) {
+function ScanProgress({ status, progress, onCancel }) {
     return (
         <div role="status" aria-live="polite" className="mx-auto flex min-h-64 max-w-md flex-col items-center justify-center px-4 py-12 text-center">
             <Loader2 aria-hidden="true" className="size-7 animate-spin text-(--mode) motion-reduce:animate-none" />
@@ -305,6 +285,7 @@ function ScanProgress({ status, progress }) {
             <div className="mt-5 h-1.5 w-56 max-w-full overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-(--mode) transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} />
             </div>
+            <Button type="button" variant="outline" size="sm" onClick={onCancel} className="mt-5 text-slate-200">Annuler</Button>
         </div>
     );
 }
@@ -321,7 +302,7 @@ function StateMessage({ icon: Icon, tone = 'text-slate-400', title, children, ac
 }
 
 /** Everything under the console: examples, loading, results, empty and error states. `view` is decided by SearchClient. */
-export default function SearchResults({ view, mode, mangaSlug, results, totalCount, term, topOcrResult, isLoadingMore, isStale, hasMore, onLoadMore, feedback, error, onRetry, onTrySemantic, examples, onExample, scan }) {
+export default function SearchResults({ view, mode, mangaSlug, results, totalCount, term, topOcrResult, isLoadingMore, isPartial, isStale, hasMore, onLoadMore, error, onRetry, onTrySemantic, examples, onExample, scan }) {
     const pages = mode.id !== 'keyword';
     const hrefFor = item => `/${mangaSlug}/annotate/${item.page_id}?from=search`;
 
@@ -384,7 +365,7 @@ export default function SearchResults({ view, mode, mangaSlug, results, totalCou
     }
 
     if (view === 'loading' && mode.id === 'ocr') {
-        return <div className="mt-6"><ScanProgress status={scan.status} progress={scan.progress} /></div>;
+        return <div className="mt-6"><ScanProgress status={scan.status} progress={scan.progress} onCancel={scan.onCancel} /></div>;
     }
 
     if (view === 'loading') {
@@ -421,6 +402,8 @@ export default function SearchResults({ view, mode, mangaSlug, results, totalCou
                 )}
             </div>
 
+            {isPartial && <p className="mb-4 px-1 text-xs leading-5 text-amber-200">Un des deux moteurs de recherche ne répond pas : des pages peuvent manquer.</p>}
+
             <ul className={cn(mode.id === 'ocr' ? CANDIDATE_GRID : pages ? PAGE_GRID : BUBBLE_GRID, 'transition-opacity duration-200 motion-reduce:transition-none', isStale && 'opacity-50')}>
                 {results.map((item, index) => {
                     const key = `${item.id}-${index}`;
@@ -428,7 +411,7 @@ export default function SearchResults({ view, mode, mangaSlug, results, totalCou
                     const delay = `${(index % 24) * 18}ms`;
                     return item.coords && item.type !== 'semantic'
                         ? <BubbleCard key={key} item={item} href={hrefFor(item)} term={term} delay={delay} />
-                        : <PageCard key={key} item={item} href={hrefFor(item)} delay={delay} feedback={feedback && { given: Boolean(feedback.given[item.id]), onVote: feedback.onVote }} />;
+                        : <PageCard key={key} item={item} href={hrefFor(item)} delay={delay} />;
                 })}
                 {isLoadingMore && <ResultSkeletons pages={pages} />}
             </ul>

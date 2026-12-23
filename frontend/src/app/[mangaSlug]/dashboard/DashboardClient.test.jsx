@@ -90,7 +90,7 @@ describe('DashboardClient async states', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('Catalogue indisponible');
         fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
 
-        expect(await screen.findByText('Aucun volume disponible')).toBeInTheDocument();
+        expect(await screen.findByText('Aucun tome disponible')).toBeInTheDocument();
         expect(getTomes).toHaveBeenCalledTimes(2);
     });
 
@@ -176,7 +176,7 @@ describe('DashboardClient async states', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('Pages indisponibles');
         fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
 
-        expect(await screen.findByTitle('Page 1 - not_started')).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Ouvrir la page 1 — Non commencée' })).toBeInTheDocument();
         expect(getPages).toHaveBeenCalledTimes(2);
     });
 
@@ -202,7 +202,7 @@ describe('DashboardClient async states', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Ouvrir le chapitre 11' }));
         expect(screen.getByRole('button', { name: 'Chapitre précédent' })).toBeDisabled();
         fireEvent.click(screen.getByRole('button', { name: 'Chapitre suivant' }));
-        expect(await screen.findByRole('button', { name: 'Ouvrir la page 20 — Terminé' })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Ouvrir la page 20 — Validée' })).toBeInTheDocument();
         await act(async () => latePages.resolve({ data: [{ id: 101, numero_page: 1, statut: 'not_started' }] }));
         expect(screen.queryByTitle('Page 1 - not_started')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Chapitre suivant' })).toBeDisabled();
@@ -254,7 +254,7 @@ describe('DashboardClient async states', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer les bulles' }));
         await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
         expect(deleteBubblesForPage).toHaveBeenCalledWith(101);
-        expect(screen.getByRole('button', { name: 'Ouvrir la page 1 — Vide' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ouvrir la page 1 — Non commencée' })).toBeInTheDocument();
         expect(useRouter().push).not.toHaveBeenCalled();
         expect(toast.success).toHaveBeenCalledWith('3 bulle(s) supprimée(s) sur la page 1.');
     });
@@ -266,11 +266,11 @@ describe('DashboardClient async states', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer les bulles' }));
         await waitFor(() => expect(toast.error).toHaveBeenCalled());
         expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-        expect(screen.getByTitle('Page 1 - completed')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ouvrir la page 1 — Validée', hidden: true })).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer les bulles' }));
         await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
         expect(deleteBubblesForPage).toHaveBeenCalledTimes(2);
-        expect(screen.getByTitle('Page 1 - not_started')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ouvrir la page 1 — Non commencée' })).toBeInTheDocument();
     });
 
     it('clears a chapter only once and updates its pages and summary status', async () => {
@@ -288,9 +288,9 @@ describe('DashboardClient async states', () => {
         expect(screen.getByRole('alertdialog')).toBeInTheDocument();
         await act(async () => deletion.resolve({ data: { deleted: 7 } }));
         await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-        expect(screen.getByTitle('Page 1 - not_started')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ouvrir la page 1 — Non commencée' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Tous les chapitres' }));
-        expect(screen.getByRole('button', { name: 'Ouvrir le chapitre 11' })).toHaveTextContent('Vide');
+        expect(screen.getByRole('button', { name: 'Ouvrir le chapitre 11' })).toHaveTextContent('Non commencée');
     });
 
     it('does not let an old chapter deletion reset pages loaded in another tome', async () => {
@@ -305,9 +305,9 @@ describe('DashboardClient async states', () => {
         // Force a context change while the request is pending, independently of the modal focus trap.
         fireEvent.click(secondTome);
         fireEvent.click(await screen.findByRole('button', { name: 'Ouvrir le chapitre 22' }));
-        expect(await screen.findByTitle('Page 2 - completed')).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Ouvrir la page 2 — Validée' })).toBeInTheDocument();
         await act(async () => deletion.resolve({ data: { deleted: 1 } }));
-        expect(screen.getByTitle('Page 2 - completed')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Ouvrir la page 2 — Validée' })).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: 'Chapitre 22' })).toBeInTheDocument();
     });
 });

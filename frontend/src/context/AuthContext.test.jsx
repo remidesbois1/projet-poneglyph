@@ -358,6 +358,18 @@ describe('AuthContext', () => {
         expect(removeItemSpy).toHaveBeenCalledWith('guest_mode');
     });
 
+    it('wipes the AI keys at logout, whichever storage holds them', async () => {
+        localStorage.setItem('google_api_key', 'AIza-local');
+        sessionStorage.setItem('mistral_api_key', 'mistral-session');
+        render(<AuthProvider><TestComponent /></AuthProvider>);
+        fireEvent.click(screen.getByTestId('signOutBtn'));
+
+        await waitFor(() => expect(supabase.auth.signOut).toHaveBeenCalled());
+        getItemSpy.mockRestore();
+        expect(localStorage.getItem('google_api_key')).toBeNull();
+        expect(sessionStorage.getItem('mistral_api_key')).toBeNull();
+    });
+
     it('handles a later signed-in event and loads its role', async () => {
         render(
             <AuthProvider>

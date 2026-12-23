@@ -15,7 +15,7 @@ const chapters = [
     { id: 3, numero: 3, global_status: 'empty' },
 ];
 const pages = [
-    { id: 110, numero_page: 10, statut: 'rejected' },
+    { id: 110, numero_page: 10, statut: 'not_started' },
     { id: 101, numero_page: 1, statut: 'completed' },
     { id: 102, numero_page: 2, statut: 'in_progress' },
     { id: 103, numero_page: 3, statut: 'pending_review' },
@@ -80,7 +80,7 @@ describe('VolumeDrawerContent', () => {
     it.each([
         ['loading-chapters', null, 'Chargement des chapitres', 'status'],
         ['loading-pages', chapters[1], 'Chargement des pages', 'status'],
-        ['chapters-empty', null, 'Aucun chapitre dans ce volume', null],
+        ['chapters-empty', null, 'Aucun chapitre dans ce tome', null],
         ['pages-empty', chapters[1], 'Aucune page dans ce chapitre', null],
     ])('distinguishes %s from errors and ready content', (status, chapter, message, role) => {
         setup({ chapter, chapters: [], pages: [], state: { status, error: null } });
@@ -116,12 +116,12 @@ describe('VolumeDrawerContent', () => {
         expect(screen.getByRole('button', { name: /^Ouvrir le chapitre 12/ })).toHaveFocus();
     });
 
-    it('sorts pages numerically and labels every status, including rejected, without colored cards', () => {
+    it('sorts pages numerically and labels every status without colored cards', () => {
         const { props } = setup(pageProps);
-        expect(pageButtons().map(button => button.title)).toEqual([
-            'Page 1 - completed', 'Page 2 - in_progress', 'Page 3 - pending_review', 'Page 4 - not_started', 'Page 10 - rejected',
+        expect(pageButtons().map(button => button.getAttribute('aria-label'))).toEqual([
+            'Ouvrir la page 1 — Validée', 'Ouvrir la page 2 — En cours', 'Ouvrir la page 3 — En attente de validation',
+            'Ouvrir la page 4 — Non commencée', 'Ouvrir la page 10 — Non commencée',
         ]);
-        expect(screen.getByRole('button', { name: 'Ouvrir la page 10 — Rejeté' })).toHaveTextContent('Rejeté');
         expect(pageButtons()[0].className).not.toMatch(/bg-green|translate|scale|shadow/);
         fireEvent.click(pageButtons()[0]);
         expect(props.onOpenPage).toHaveBeenCalledWith(pages[1]);
@@ -147,11 +147,11 @@ describe('VolumeDrawerContent', () => {
 
     it('calculates progress over the entire chapter independently of the page filter', async () => {
         setup(pageProps);
-        expect(screen.getByRole('progressbar', { name: 'Pages terminées' })).toHaveAttribute('aria-valuenow', '1');
+        expect(screen.getByRole('progressbar', { name: 'Pages validées' })).toHaveAttribute('aria-valuenow', '1');
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '5');
         expect(screen.getByText('20 %')).toBeInTheDocument();
         fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
-        fireEvent.click(await screen.findByRole('option', { name: /Rejeté/ }));
+        fireEvent.click(await screen.findByRole('option', { name: /En attente/ }));
         expect(pageButtons()).toHaveLength(1);
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '5');
         expect(screen.getByText('20 %')).toBeInTheDocument();
@@ -168,10 +168,10 @@ describe('VolumeDrawerContent', () => {
     it('filters pages with the real shadcn select and resets when that filtered status disappears', async () => {
         const { props, rerender } = setup(pageProps);
         fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filtrer les pages par statut' }), { key: 'ArrowDown' });
-        fireEvent.click(await screen.findByRole('option', { name: /Rejeté/ }));
+        fireEvent.click(await screen.findByRole('option', { name: /En attente/ }));
         expect(pageButtons()).toHaveLength(1);
         expect(screen.getByRole('status')).toHaveTextContent('1 page affichée');
-        rerender(<Drawer {...props} pages={pages.filter(page => page.statut !== 'rejected')} />);
+        rerender(<Drawer {...props} pages={pages.filter(page => page.statut !== 'pending_review')} />);
         expect(screen.getByText('Aucune page avec ce statut.')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Afficher toutes les pages' }));
         expect(pageButtons()).toHaveLength(4);
@@ -193,8 +193,8 @@ describe('VolumeDrawerContent', () => {
         expect(screen.getByRole('button', { name: 'Ouvrir la page 12 — Statut indisponible' })).toBeInTheDocument();
         fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filtrer les pages par statut' }), { key: 'ArrowDown' });
         expect(await screen.findByRole('option', { name: /Statut indisponible/ })).toHaveTextContent('2');
-        expect(screen.getByRole('option', { name: /Terminé/ })).toHaveTextContent('1');
-        expect(screen.getByRole('option', { name: /Vide/ })).toHaveTextContent('1');
+        expect(screen.getByRole('option', { name: /Validée/ })).toHaveTextContent('1');
+        expect(screen.getByRole('option', { name: /Non commencée/ })).toHaveTextContent('2');
         fireEvent.click(screen.getByRole('option', { name: /Statut indisponible/ }));
         expect(pageButtons()).toHaveLength(2);
         expect(screen.getByRole('status')).toHaveTextContent('2 pages affichées');

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cn, getCoverThumbnailUrl, getMangaCoverThumbnailUrl, getPageDisplayStatus, getPageImageThumbnailUrl, getPageMiniatureUrl, getProxiedImageUrl, cropImage } from './utils';
+import { cn, getCoverThumbnailUrl, getMangaCoverThumbnailUrl, getPageImageThumbnailUrl, getPageMiniatureUrl, getProxiedImageUrl, cropImage } from './utils';
 
 describe('Utils', () => {
     describe('cn (Tailwind class merger)', () => {
@@ -81,14 +81,6 @@ describe('Utils', () => {
         process.env.NEXT_PUBLIC_BACKEND_URL = 'https://api.test/api';
         expect(getCoverThumbnailUrl('/s3-proxy/covers/tome-22-123.jpg', 360))
             .toBe('https://api.test/api/covers/thumbnail?path=tome-22-123.jpg&width=360');
-    });
-
-    it('does not infer completion or empty content when page status is missing', () => {
-        for (const status of [undefined, null, '', '   ']) {
-            expect(getPageDisplayStatus(status)).toBe('unknown');
-        }
-        expect(getPageDisplayStatus('in_progress')).toBe('in_progress');
-        expect(getPageDisplayStatus('completed')).toBe('completed');
     });
 
     describe('cropImage', () => {

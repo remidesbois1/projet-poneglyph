@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { SEMANTIC_EXAMPLES } from "@/app/[mangaSlug]/search/searchModes";
 import LandingArchitecture from "@/components/LandingArchitecture";
+import LegalLinks from "@/components/LegalLinks";
+import { useAuth } from "@/context/AuthContext";
+import { GITHUB_ISSUES_URL, GITHUB_URL } from "@/lib/site";
 import { getMangaCoverThumbnailUrl } from "@/lib/utils";
 import {
     ArrowRight,
@@ -14,7 +18,7 @@ import {
 } from "lucide-react";
 
 const PONEGLYPH_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const GITHUB_URL = "https://github.com/remidesbois1/projet-poneglyph";
+const INITIAL_MANGA_COUNT = 3;
 
 function generateSlots(count, seed = 0) {
     const slots = [];
@@ -121,16 +125,8 @@ function MangaItem({ manga, index }) {
                 <div className="flex min-w-0 flex-col justify-center">
                     <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Disponible</span>
                     <h3 className="mt-2 text-2xl font-semibold text-white">{manga.titre}</h3>
-                    {(manga.total_chapitres || manga.total_tomes) && (
-                        <p className="mt-2 text-xs text-slate-400">
-                            {[
-                                manga.total_chapitres ? `${manga.total_chapitres} chapitres` : null,
-                                manga.total_tomes ? `${manga.total_tomes} tomes` : null,
-                            ].filter(Boolean).join(" · ")}
-                        </p>
-                    )}
                     <p className="mt-3 line-clamp-3 max-w-2xl text-sm leading-relaxed text-slate-300/82">
-                        {manga.description || "Un index communautaire pour retrouver les pages, les scènes et les dialogues marquants."}
+                        {manga.description || "Un index pour retrouver les pages, les scènes et les dialogues marquants."}
                     </p>
                     <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-[#8dbbff]">
                         Explorer <ArrowRight size={15} />
@@ -140,8 +136,56 @@ function MangaItem({ manga, index }) {
     );
 }
 
-export default function LandingPageClient({ mangas = [] }) {
-    const visibleMangas = Array.isArray(mangas) ? mangas.slice(0, 3) : [];
+/** A plain GET form, so the search works even before the page is interactive. */
+function LandingSearch({ mangas }) {
+    const [slug, setSlug] = useState(mangas[0].slug);
+    const manga = mangas.find((item) => item.slug === slug);
+    const examples = SEMANTIC_EXAMPLES[slug] || [];
+
+    return (
+        <form action={`/${slug}/search`} method="get" className="mx-auto mt-9 max-w-3xl rounded-2xl border border-[#3d86ff]/25 bg-[#071625]/92 p-2 shadow-[0_24px_80px_rgba(0,0,0,0.38),0_0_45px_rgba(61,134,255,0.08)] backdrop-blur-xl">
+            <input type="hidden" name="mode" value="semantic" />
+            {mangas.length > 1 && (
+                <label className="flex items-center gap-3 px-3 pb-2 pt-1 text-left text-xs text-slate-300">
+                    Chercher dans
+                    {/* No name: the series is part of the address, not of the query. */}
+                    <select value={slug} onChange={(event) => setSlug(event.target.value)} className="min-h-9 min-w-0 flex-1 rounded-lg border px-2 text-sm sm:max-w-xs">
+                        {mangas.map((item) => <option key={item.slug} value={item.slug}>{item.titre}</option>)}
+                    </select>
+                </label>
+            )}
+            <div className="flex min-h-14 items-center gap-3 rounded-xl border border-[#3d86ff]/25 bg-[#071625] px-4 text-left transition focus-within:border-[#6da7ff]/55 focus-within:shadow-[0_0_0_3px_rgba(61,134,255,0.12)]">
+                <Search size={19} aria-hidden="true" className="shrink-0 text-[#6da7ff]" />
+                <input
+                    name="q"
+                    required
+                    minLength={2}
+                    aria-label={`Rechercher dans ${manga.titre}`}
+                    placeholder="Décrivez une scène, une réplique, un personnage…"
+                    className="min-w-0 flex-1 !border-0 !bg-[#071625] text-sm text-white outline-none placeholder:text-slate-400 sm:text-base"
+                />
+                <button type="submit" aria-label={`Lancer la recherche dans ${manga.titre}`} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#3d86ff] px-3 py-2 text-xs font-semibold text-white shadow-[0_8px_24px_rgba(61,134,255,0.28)] transition hover:bg-[#2f73dc] sm:px-4">
+                    <span className="hidden sm:inline">Rechercher</span> <ArrowRight size={16} aria-hidden="true" />
+                </button>
+            </div>
+            {examples.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2 px-2 pb-1 pt-3 text-xs text-slate-400">
+                    <span className="mr-1">Dans {manga.titre} :</span>
+                    {examples.map((label) => (
+                        <a key={label} href={`/${slug}/search?mode=semantic&q=${encodeURIComponent(label)}`} className="rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-slate-300 transition hover:border-[#6da7ff]/45 hover:bg-[#3d86ff]/15 hover:text-white">
+                            {label}
+                        </a>
+                    ))}
+                </div>
+            )}
+        </form>
+    );
+}
+
+export default function LandingPageClient({ mangas, catalogUnavailable = false }) {
+    const { user } = useAuth();
+    const [showAll, setShowAll] = useState(false);
+    const visibleMangas = showAll ? mangas : mangas.slice(0, INITIAL_MANGA_COUNT);
 
     return (
         <main id="top" className="min-h-screen overflow-x-clip bg-[#030a13] text-white [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_a:focus-visible]:outline-[#8dbbff] [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-[#8dbbff]">
@@ -157,14 +201,15 @@ export default function LandingPageClient({ mangas = [] }) {
                         <Link href="/sandbox" className="rounded-full border border-[#6da7ff]/30 bg-[#6da7ff]/10 px-3 py-1.5 text-[#bdd6ff] transition hover:bg-[#6da7ff]/18">
                             Sandbox
                         </Link>
-                        <a href="#about" className="inline-flex min-h-11 items-center transition hover:text-white">À propos</a>
+                        <a href="#about" className="hidden min-h-11 items-center transition hover:text-white sm:inline-flex">À propos</a>
+                        {!user && <Link href="/login" prefetch={false} className="inline-flex min-h-11 items-center transition hover:text-white">Connexion</Link>}
                     </nav>
                 </div>
             </header>
 
             <section className="relative border-b border-white/8">
                 <Image
-                    src="/landing/poneglyph-hero-bg.png"
+                    src="/landing/poneglyph-hero-bg.webp"
                     alt=""
                     fill
                     priority
@@ -183,36 +228,7 @@ export default function LandingPageClient({ mangas = [] }) {
                             Décrivez simplement ce dont vous vous souvenez : une réplique, un combat, un personnage ou même une émotion. Poneglyph retrouve les pages qui correspondent, sans connaître le tome ni le chapitre.
                         </p>
 
-                        <form action="/one-piece/search" method="get" className="mx-auto mt-9 max-w-3xl rounded-2xl border border-[#3d86ff]/25 bg-[#071625]/92 p-2 shadow-[0_24px_80px_rgba(0,0,0,0.38),0_0_45px_rgba(61,134,255,0.08)] backdrop-blur-xl">
-                            <input type="hidden" name="mode" value="semantic" />
-                            <div className="flex min-h-14 items-center gap-3 rounded-xl border border-[#3d86ff]/25 bg-[#071625] px-4 text-left transition focus-within:border-[#6da7ff]/55 focus-within:shadow-[0_0_0_3px_rgba(61,134,255,0.12)]">
-                                <Search size={19} className="shrink-0 text-[#6da7ff]" />
-                                <input
-                                    name="q"
-                                    required
-                                    minLength={2}
-                                    aria-label="Rechercher dans One Piece"
-                                    placeholder="Décrivez une scène, une réplique, un personnage..."
-                                    className="min-w-0 flex-1 !border-0 !bg-[#071625] text-sm text-white outline-none placeholder:text-slate-500 sm:text-base"
-                                />
-                                <button type="submit" aria-label="Rechercher dans One Piece" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#3d86ff] px-3 py-2 text-xs font-semibold text-white shadow-[0_8px_24px_rgba(61,134,255,0.28)] transition hover:bg-[#2f73dc] sm:px-4">
-                                    <span className="hidden sm:inline">Rechercher</span> <ArrowRight size={16} aria-hidden="true" />
-                                </button>
-                            </div>
-                            <div className="flex flex-wrap items-center justify-center gap-2 px-2 pb-1 pt-3 text-xs text-slate-400">
-                                <span className="mr-1 text-slate-400">Dans One Piece :</span>
-                                {[
-                                    'Luffy rencontre Zoro attaché à un poteau',
-                                    'le combat entre Zoro et Mihawk',
-                                    'Nami demande de l’aide à Luffy',
-                                    'Sanji nourrit Gin au Baratie',
-                                ].map((label) => (
-                                    <a key={label} href={`/one-piece/search?mode=semantic&q=${encodeURIComponent(label)}`} className="rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-slate-300 transition hover:border-[#6da7ff]/45 hover:bg-[#3d86ff]/15 hover:text-white">
-                                        {label}
-                                    </a>
-                                ))}
-                            </div>
-                        </form>
+                        {mangas.length > 0 && <LandingSearch mangas={mangas} />}
 
                         <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
                             <a href="#mangas" className="inline-flex h-12 items-center justify-center gap-3 rounded-lg border border-[#8dbbff]/35 bg-[#3d86ff] px-7 text-sm font-semibold text-white shadow-[0_16px_40px_rgba(61,134,255,0.35)] transition hover:-translate-y-0.5 hover:bg-[#2f73dc]">
@@ -232,7 +248,7 @@ export default function LandingPageClient({ mangas = [] }) {
             <section id="mangas" className="relative scroll-mt-28 py-14 md:scroll-mt-20 sm:py-18">
                 <div className="absolute inset-0 bg-[#030a13]" />
                 <Image
-                    src="/landing/poneglyph-section-bg.png"
+                    src="/landing/poneglyph-section-bg.webp"
                     alt=""
                     fill
                     sizes="100vw"
@@ -243,19 +259,26 @@ export default function LandingPageClient({ mangas = [] }) {
                     <div className="mb-9 text-center">
                         <h2 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">Mangas disponibles</h2>
                         <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-300">
-                            Choisissez un manga pour accéder à son index, contribuer aux annotations ou lancer une recherche.
+                            Choisissez un manga pour parcourir ses tomes ou y retrouver une scène.
                         </p>
                     </div>
 
                     {visibleMangas.length === 0 ? (
                         <div className="mx-auto max-w-xl border-y border-white/10 py-10 text-center text-slate-300">
-                            Aucun manga disponible.
+                            {catalogUnavailable ? 'Le catalogue est momentanément indisponible. Revenez dans quelques minutes.' : 'Aucun manga disponible.'}
                         </div>
                     ) : (
                         <div className="mx-auto max-w-4xl">
                             {visibleMangas.map((manga, i) => (
-                                <MangaItem key={manga.id || manga.slug} manga={manga} index={i} />
+                                <MangaItem key={manga.slug} manga={manga} index={i} />
                             ))}
+                            {mangas.length > INITIAL_MANGA_COUNT && (
+                                <div className="flex justify-center border-t border-white/10 py-6">
+                                    <button type="button" aria-expanded={showAll} onClick={() => setShowAll((open) => !open)} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-white/16 bg-[#071625]/58 px-6 text-sm font-semibold text-slate-200 transition hover:border-white/28 hover:bg-white/8">
+                                        {showAll ? 'Afficher moins' : `Voir les ${mangas.length} mangas`}
+                                    </button>
+                                </div>
+                            )}
                             <div className="flex items-start gap-4 border-t border-white/10 py-7 text-left">
                                 <BookOpen className="mt-0.5 shrink-0 text-slate-400" size={28} />
                                 <div>
@@ -274,9 +297,13 @@ export default function LandingPageClient({ mangas = [] }) {
                 <div className="mx-auto grid max-w-6xl gap-8 border-y border-white/10 py-8 md:grid-cols-[1fr_0.9fr]">
                     <div className="flex gap-5">
                         <div>
-                            <h2 className="text-3xl font-bold tracking-tight text-white">Un projet communautaire</h2>
+                            <h2 className="text-3xl font-bold tracking-tight text-white">Un projet open source</h2>
                             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-                                Projet Poneglyph est un outil open-source conçu pour les passionnés de manga. Grâce à l&apos;intelligence artificielle et à la contribution de sa communauté, chaque page est transcrite, indexée et rendue recherchable.
+                                Projet Poneglyph est un outil open source conçu pour les passionnés de manga. Des modèles d’intelligence artificielle transcrivent et décrivent les pages, une petite équipe relit, puis chaque page devient recherchable.
+                            </p>
+                            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300">
+                                L’équipe est fermée pour le moment. Un accès peut être demandé sur{' '}
+                                <a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="text-[#8dbbff] underline underline-offset-4 hover:text-white">GitHub<span className="sr-only"> (nouvel onglet)</span></a>.
                             </p>
                         </div>
                     </div>
@@ -312,6 +339,7 @@ export default function LandingPageClient({ mangas = [] }) {
                         <div className="flex flex-col gap-2">
                             <a href="#features" className="transition hover:text-white">Fonctionnement</a>
                             <a href="#about" className="transition hover:text-white">À propos</a>
+                            <LegalLinks className="flex-col gap-y-2 text-sm" />
                         </div>
                     </div>
                     <div>
@@ -323,8 +351,8 @@ export default function LandingPageClient({ mangas = [] }) {
                         </a>
                     </div>
                 </div>
-                <div className="mx-auto mt-8 flex max-w-6xl flex-col gap-2 border-t border-white/8 pt-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                    <span>© Projet Poneglyph · <a href={`${GITHUB_URL}/blob/master/LICENSE`} target="_blank" rel="noopener noreferrer" className="underline decoration-slate-600 underline-offset-4 transition hover:text-white">Code sous licence MIT<span className="sr-only"> (nouvel onglet)</span></a></span>
+                <div className="mx-auto mt-8 flex max-w-6xl flex-col gap-2 border-t border-white/8 pt-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+                    <span>© Projet Poneglyph · <a href={`${GITHUB_URL}/blob/master/LICENSE`} target="_blank" rel="noopener noreferrer" className="underline decoration-white/25 underline-offset-4 transition hover:text-white">Code sous licence MIT<span className="sr-only"> (nouvel onglet)</span></a></span>
                     <span className="max-w-xl leading-relaxed sm:text-right">
                         Merci à <em>Chip Huyen</em> pour <em>AI Engineering</em> (O&apos;Reilly, 2025), source d&apos;inspiration majeure pour l&apos;orchestration et l&apos;infrastructure hybride de ce projet.
                     </span>

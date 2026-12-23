@@ -8,24 +8,27 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getChatGptStatus, loginChatGpt, logoutChatGpt, subscribeToChatGptAuth } from '@/lib/chatGptDesktop';
-import { DEEPSEEK_API_KEY_STORAGE_KEY, DEEPSEEK_LABEL, DEEPSEEK_MODEL } from '@/lib/deepseekConfig';
-import { GLM_LABEL, MISTRAL_API_KEY_STORAGE_KEY, MISTRAL_MODEL } from '@/lib/mistralConfig';
-
-const GOOGLE_API_KEY = 'google_api_key';
-
-function readStoredKey(storageKey) {
-    try { return globalThis.localStorage?.getItem(storageKey) || ''; }
-    catch { return ''; }
-}
+import {
+    DEEPSEEK_API_KEY_STORAGE_KEY,
+    GOOGLE_API_KEY_STORAGE_KEY,
+    MISTRAL_API_KEY_STORAGE_KEY,
+    isSessionOnlyAiKey,
+    readAiKey,
+    removeAiKey,
+    saveAiKey,
+} from '@/lib/aiKeys';
+import { DEEPSEEK_LABEL, DEEPSEEK_MODEL } from '@/lib/deepseekConfig';
+import { GLM_LABEL, MISTRAL_MODEL } from '@/lib/mistralConfig';
 
 function ProviderKeyCard({ provider, storageKey, description, keyUrl, placeholder, onSave }) {
-    const [savedKey, setSavedKey] = useState(() => readStoredKey(storageKey));
-    const [isEditing, setIsEditing] = useState(() => !readStoredKey(storageKey));
+    const [savedKey, setSavedKey] = useState(() => readAiKey(storageKey));
+    const [isEditing, setIsEditing] = useState(() => !readAiKey(storageKey));
     const [key, setKey] = useState('');
+    const [sessionOnly, setSessionOnly] = useState(() => isSessionOnlyAiKey(storageKey));
     const inputId = `api-key-${storageKey}`;
 
     useEffect(() => {
-        const syncKey = () => setSavedKey(readStoredKey(storageKey));
+        const syncKey = () => setSavedKey(readAiKey(storageKey));
         window.addEventListener('storage', syncKey);
         return () => window.removeEventListener('storage', syncKey);
     }, [storageKey]);
@@ -34,23 +37,21 @@ function ProviderKeyCard({ provider, storageKey, description, keyUrl, placeholde
         event.preventDefault();
         const nextKey = key.trim();
         if (!nextKey) return;
-        try { localStorage.setItem(storageKey, nextKey); }
+        try { saveAiKey(storageKey, nextKey, { sessionOnly }); }
         catch { toast.error('Impossible d’enregistrer la clé dans ce navigateur.'); return; }
         setSavedKey(nextKey);
         setKey('');
         setIsEditing(false);
-        window.dispatchEvent(new Event('storage'));
         onSave?.(nextKey);
         toast.success(`Clé API ${provider} enregistrée.`);
     };
 
     const removeKey = () => {
-        try { localStorage.removeItem(storageKey); }
+        try { removeAiKey(storageKey); }
         catch { toast.error('Impossible de supprimer la clé dans ce navigateur.'); return; }
-        setSavedKey(null);
+        setSavedKey('');
         setKey('');
         setIsEditing(true);
-        window.dispatchEvent(new Event('storage'));
         toast.info(`Clé API ${provider} supprimée.`);
     };
 
@@ -75,7 +76,7 @@ function ProviderKeyCard({ provider, storageKey, description, keyUrl, placeholde
                     <div className="flex min-w-0 items-center gap-3">
                         <span className="rounded-full bg-emerald-400/15 p-2"><CheckCircle2 className="h-4 w-4 text-emerald-300" /></span>
                         <div className="min-w-0">
-                            <p className="text-[11px] font-medium text-emerald-200">Clé enregistrée</p>
+                            <p className="text-[11px] font-medium text-emerald-200">{isSessionOnlyAiKey(storageKey) ? 'Clé gardée jusqu’à la fermeture de l’onglet' : 'Clé enregistrée'}</p>
                             <code className="block truncate font-mono text-xs font-semibold tracking-wide text-slate-200 sm:text-sm">{maskedKey}</code>
                         </div>
                     </div>
@@ -88,8 +89,12 @@ function ProviderKeyCard({ provider, storageKey, description, keyUrl, placeholde
                 <form onSubmit={saveKey} className="space-y-3">
                     <div className="group relative">
                         <KeyRound className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 transition-colors group-focus-within:text-indigo-300" />
-                        <Input id={inputId} type="password" value={key} onChange={(event) => setKey(event.target.value)} placeholder={placeholder} className="h-11 border-white/10 bg-slate-950/50 pl-10 font-mono text-sm text-slate-100 placeholder:text-slate-600 focus-visible:border-indigo-400/50 focus-visible:ring-indigo-400/20" autoComplete="off" spellCheck={false} maxLength={512} />
+                        <Input id={inputId} type="password" value={key} onChange={(event) => setKey(event.target.value)} placeholder={placeholder} className="h-11 border-white/10 bg-slate-950/50 pl-10 font-mono text-sm text-slate-100 placeholder:text-slate-400 focus-visible:border-indigo-400/50 focus-visible:ring-indigo-400/20" autoComplete="off" spellCheck={false} maxLength={512} />
                     </div>
+                    <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-slate-300">
+                        <input type="checkbox" checked={sessionOnly} onChange={(event) => setSessionOnly(event.target.checked)} className="size-4 accent-indigo-400" />
+                        Garder cette clé pour cette session seulement
+                    </label>
                     <div className="flex items-center justify-end gap-2">
                         {savedKey && <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)} className="h-9 text-slate-400 hover:bg-white/10 hover:text-slate-100">Annuler</Button>}
                         <Button type="submit" disabled={!key.trim()} className="h-9 min-w-32 gap-2 bg-indigo-500 text-xs text-white shadow-lg shadow-indigo-950/30 hover:bg-indigo-400">Enregistrer <ArrowRight className="h-3.5 w-3.5" /></Button>
@@ -148,11 +153,11 @@ export default function ApiKeyForm({ onSave = () => {}, onSaveDeepSeek, onSaveMi
                 <span className="h-fit rounded-full bg-sky-400/15 p-2"><ShieldCheck className="h-4 w-4 text-sky-300" /></span>
                 <div>
                     <p className="text-sm font-semibold text-sky-100">Vos clés personnelles, stockées sur cet appareil</p>
-                    <p className="mt-1 text-xs leading-relaxed text-sky-100/65">Clés conservées dans ce navigateur. Pour DeepSeek et Mistral, l’image et la clé transitent par Poneglyph vers l’API, sans conservation côté serveur. Appels facturés sur votre compte fournisseur.{chatGptStatus.available ? ' La session ChatGPT reste dans l’application desktop.' : ''}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-sky-100/80">Clés conservées dans ce navigateur et effacées à la déconnexion. Sur un poste partagé, choisissez « pour cette session seulement » : la clé disparaît avec l’onglet. Pour DeepSeek et Mistral, l’image et la clé transitent par Poneglyph vers l’API, sans conservation côté serveur. Appels facturés sur votre compte fournisseur.{chatGptStatus.available ? ' La session ChatGPT reste dans l’application desktop.' : ''}</p>
                 </div>
             </div>
 
-            <ProviderKeyCard provider="Google Gemini" storageKey={GOOGLE_API_KEY} description="Utilisée pour les outils Gemini et Google Vision." keyUrl="https://aistudio.google.com/app/apikey" placeholder="Collez votre clé ici (ex : AIzaSy...)" onSave={onSave} />
+            <ProviderKeyCard provider="Google Gemini" storageKey={GOOGLE_API_KEY_STORAGE_KEY} description="Utilisée pour les outils Gemini et Google Vision." keyUrl="https://aistudio.google.com/app/apikey" placeholder="Collez votre clé ici (ex : AIzaSy...)" onSave={onSave} />
             <ProviderKeyCard provider="DeepSeek" storageKey={DEEPSEEK_API_KEY_STORAGE_KEY} description={`${DEEPSEEK_LABEL} · ${DEEPSEEK_MODEL}. Lecture de la page entière : textes avec bbox.`} keyUrl="https://platform.deepseek.com/api_keys" placeholder="Collez votre clé DeepSeek (sk-...)" onSave={onSaveDeepSeek} />
             <ProviderKeyCard provider="Mistral" storageKey={MISTRAL_API_KEY_STORAGE_KEY} description={`${GLM_LABEL} · ${MISTRAL_MODEL}, hébergé par Mistral. Lecture de la page entière : textes avec bbox.`} keyUrl="https://console.mistral.ai/api-keys" placeholder="Collez votre clé Mistral" onSave={onSaveMistral} />
 

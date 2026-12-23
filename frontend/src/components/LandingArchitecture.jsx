@@ -12,7 +12,7 @@ const STEPS = [
     {
         number: "02",
         title: "Valider le contenu",
-        description: "Les contributeurs corrigent les annotations et vérifient les transcriptions avant leur publication dans l’index.",
+        description: "Les annotateurs de l’équipe corrigent les annotations et vérifient les transcriptions avant leur publication dans l’index.",
         detail: "Correction & validation humaine",
         icon: ShieldCheck,
     },
@@ -88,7 +88,7 @@ export default function LandingArchitecture() {
                     <div className="max-w-xl">
                         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#8dbbff]">Architecture & technologies</p>
                         <h2 id="architecture-title" className="mt-4 text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">De la page à la recherche.</h2>
-                        <p className="mt-4 max-w-lg text-sm leading-7 text-slate-300 sm:text-base">L’IA déchiffre. La communauté vérifie.<br className="hidden sm:block" /> Vous retrouvez le passage que vous cherchez.</p>
+                        <p className="mt-4 max-w-lg text-sm leading-7 text-slate-300 sm:text-base">L’IA déchiffre. L’équipe vérifie.<br className="hidden sm:block" /> Vous retrouvez le passage que vous cherchez.</p>
                     </div>
                     <Link href="/sandbox" className="inline-flex min-h-11 w-fit shrink-0 items-center gap-3 rounded-lg border border-[#8dbbff]/30 bg-[#3d86ff]/10 px-5 py-3 text-sm font-semibold text-[#bdd6ff] transition hover:border-[#8dbbff]/60 hover:bg-[#3d86ff]/20">
                         Essayer la Sandbox <ArrowRight size={16} aria-hidden="true" />

@@ -77,7 +77,7 @@ function MangaDashboard({ mangaSlug, currentManga }) {
             setTomes([]);
             setCatalogState({
                 status: LOAD_STATUS.ERROR,
-                error: error?.response?.data?.error || error?.message || 'Impossible de charger les volumes.',
+                error: error?.response?.data?.error || error?.message || 'Impossible de charger les tomes.',
             });
         });
     }, [mangaSlug]);

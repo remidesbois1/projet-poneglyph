@@ -9,22 +9,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn, getCoverThumbnailUrl, getPageDisplayStatus, getPageMiniatureUrl } from '@/lib/utils';
+import { getPageStatusLabel, UNKNOWN_STATUS_LABEL } from '@/lib/statusLabels';
+import { cn, getCoverThumbnailUrl, getPageMiniatureUrl } from '@/lib/utils';
 
 const PAGE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-3';
 const CHAPTER_GRID = 'grid gap-x-8 lg:grid-cols-2 xl:gap-x-12';
 const FOCUS_STYLE = 'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8dbbff]/60';
-const STATUS = {
-    not_started: { label: 'Vide', dot: 'bg-slate-400' },
-    in_progress: { label: 'En cours', dot: 'bg-orange-400' },
-    pending_review: { label: 'À valider', dot: 'bg-yellow-400' },
-    completed: { label: 'Terminé', dot: 'bg-green-400' },
-    rejected: { label: 'Rejeté', dot: 'bg-red-400' },
-    unknown: { label: 'Statut indisponible', dot: 'bg-slate-400' },
+const STATUS_DOTS = {
+    not_started: 'bg-slate-400',
+    in_progress: 'bg-orange-400',
+    pending_review: 'bg-yellow-400',
+    completed: 'bg-green-400',
 };
+const UNKNOWN = 'unknown';
 
 function getStatus(status) {
-    return STATUS[status === 'empty' ? 'not_started' : status] || STATUS.unknown;
+    const key = status === 'empty' ? 'not_started' : status;
+    return Object.hasOwn(STATUS_DOTS, key)
+        ? { key, label: getPageStatusLabel(key), dot: STATUS_DOTS[key] }
+        : { key: UNKNOWN, label: UNKNOWN_STATUS_LABEL, dot: 'bg-slate-400' };
 }
 
 function StatusLabel({ status }) {
@@ -123,12 +126,12 @@ function ChapterProgress({ pages }) {
                 <span className="text-slate-300">Progression du chapitre</span>
                 <span className={cn('font-semibold tabular-nums', finished ? 'text-emerald-300' : 'text-[#bdd6ff]')}>{percentage} %</span>
             </div>
-            <div role="progressbar" aria-label="Pages terminées" aria-valuemin={0} aria-valuemax={pages.length} aria-valuenow={completed} aria-valuetext={`${completed} sur ${pages.length} pages terminées`} className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+            <div role="progressbar" aria-label="Pages validées" aria-valuemin={0} aria-valuemax={pages.length} aria-valuenow={completed} aria-valuetext={`${completed} sur ${pages.length} pages validées`} className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
                 <div className={cn('h-full rounded-full', finished ? 'bg-emerald-400' : 'bg-[#8dbbff]')} style={{ width: `${percentage}%` }} />
             </div>
             <p className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-400">
                 {finished && <Check aria-hidden="true" className="size-3.5 text-emerald-300" />}
-                {completed} / {pages.length} {completed === 1 ? 'page terminée' : 'pages terminées'}
+                {completed} / {pages.length} {completed === 1 ? 'page validée' : 'pages validées'}
             </p>
         </div>
     );
@@ -155,13 +158,12 @@ function PageMiniature({ page }) {
 
 function PageCollection({ chapter, pages, isAdmin, deletingTarget, onOpenPage, onRequestDelete }) {
     const [filter, setFilter] = useState('all');
-    const items = [...pages].sort((a, b) => Number(a.numero_page) - Number(b.numero_page)).map(page => ({ page, status: getPageDisplayStatus(page.statut) }));
+    const items = [...pages].sort((a, b) => Number(a.numero_page) - Number(b.numero_page)).map(page => ({ page, status: getStatus(page.statut) }));
     const counts = items.reduce((acc, { status }) => {
-        const key = Object.hasOwn(STATUS, status) ? status : 'unknown';
-        acc[key] = (acc[key] || 0) + 1;
+        acc[status.key] = (acc[status.key] || 0) + 1;
         return acc;
     }, {});
-    const visible = filter === 'all' ? items : items.filter(({ status }) => (Object.hasOwn(STATUS, status) ? status : 'unknown') === filter);
+    const visible = filter === 'all' ? items : items.filter(({ status }) => status.key === filter);
 
     return (
         <>
@@ -171,8 +173,8 @@ function PageCollection({ chapter, pages, isAdmin, deletingTarget, onOpenPage, o
                         <SelectTrigger aria-label="Filtrer les pages par statut" className="w-48 rounded-lg border-white/12 text-slate-300 shadow-none data-[size=default]:h-11 sm:w-52"><SelectValue /></SelectTrigger>
                         <SelectContent position="popper" align="end" className="z-[60]">
                             <SelectItem value="all">Tous les statuts</SelectItem>
-                            {Object.entries(STATUS).filter(([key]) => counts[key] || filter === key).map(([key, value]) => (
-                                <SelectItem key={key} value={key}><span className="flex w-full items-center gap-3"><span>{value.label}</span><span className="ml-auto tabular-nums text-slate-400">{counts[key] || 0}</span></span></SelectItem>
+                            {[...Object.keys(STATUS_DOTS), UNKNOWN].filter(key => counts[key] || filter === key).map(key => (
+                                <SelectItem key={key} value={key}><span className="flex w-full items-center gap-3"><span>{getStatus(key).label}</span><span className="ml-auto tabular-nums text-slate-400">{counts[key] || 0}</span></span></SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
@@ -184,13 +186,13 @@ function PageCollection({ chapter, pages, isAdmin, deletingTarget, onOpenPage, o
                 <ul aria-label="Pages du chapitre" className={PAGE_GRID}>
                     {visible.map(({ page, status }) => (
                         <li key={page.id} className="relative min-w-0 rounded-xl border border-white/10 bg-white/[0.025] transition-colors hover:border-[#8dbbff]/35 motion-reduce:transition-none">
-                            <button type="button" title={`Page ${page.numero_page} - ${status}`} aria-label={`Ouvrir la page ${page.numero_page} — ${getStatus(status).label}`} onClick={() => onOpenPage(page)} className={cn('flex h-full w-full cursor-pointer flex-col rounded-xl text-left transition-colors hover:bg-white/[0.045] motion-reduce:transition-none', FOCUS_STYLE)}>
+                            <button type="button" aria-label={`Ouvrir la page ${page.numero_page} — ${status.label}`} onClick={() => onOpenPage(page)} className={cn('flex h-full w-full cursor-pointer flex-col rounded-xl text-left transition-colors hover:bg-white/[0.045] motion-reduce:transition-none', FOCUS_STYLE)}>
                                 <PageMiniature page={page} />
                                 <span className="block w-full min-w-0 px-3 pb-3 pt-2.5">
                                     <span className="mb-1 block">
                                         <span className="text-xs font-medium text-slate-200">Page <span className="ml-0.5 text-sm font-semibold tabular-nums text-white">{String(page.numero_page).padStart(2, '0')}</span></span>
                                     </span>
-                                    <StatusLabel status={status} />
+                                    <StatusLabel status={page.statut} />
                                 </span>
                             </button>
                             {isAdmin && <DeleteMenu label={`Actions de la page ${page.numero_page}`} actionLabel="Supprimer les bulles" disabled={Boolean(deletingTarget)} onRequest={trigger => onRequestDelete({ kind: 'page', item: page }, trigger)} className="absolute right-1 top-1 border border-white/10 bg-[#071625]/95" />}
@@ -217,7 +219,7 @@ function DeleteConfirmation({ target, open, busy, onClose, onConfirm, onRestoreF
                 <DialogHeader className="gap-3 text-left">
                     <DialogTitle className="text-lg leading-snug text-white">{title}</DialogTitle>
                     <DialogDescription className="text-sm leading-6 text-slate-300">
-                        {chapter ? 'Toutes les bulles de ce chapitre seront supprimées et ses pages repasseront à l’état « Vide ».' : 'Toutes les bulles de cette page seront supprimées. Elle repassera à l’état « Vide ».'}
+                        {chapter ? 'Toutes les bulles de ce chapitre seront supprimées et ses pages repasseront à l’état « Non commencée ».' : 'Toutes les bulles de cette page seront supprimées. Elle repassera à l’état « Non commencée ».'}
                         <span className="mt-2 block text-slate-400">Cette action est irréversible.</span>
                     </DialogDescription>
                 </DialogHeader>
@@ -318,7 +320,7 @@ export default function VolumeDrawerContent({ tome, mangaTitle, chapter, chapter
                             </div>
                         )}
                         {loading || error || !ready ? (
-                            <ContentState loading={loading} error={error ? state.error || 'Veuillez réessayer dans quelques instants.' : null} pages={Boolean(chapter)} empty={chapter ? 'Aucune page dans ce chapitre' : 'Aucun chapitre dans ce volume'} onRetry={onRetry} />
+                            <ContentState loading={loading} error={error ? state.error || 'Veuillez réessayer dans quelques instants.' : null} pages={Boolean(chapter)} empty={chapter ? 'Aucune page dans ce chapitre' : 'Aucun chapitre dans ce tome'} onRetry={onRetry} />
                         ) : chapter ? (
                             <PageCollection key={chapter.id} chapter={chapter} pages={pages} isAdmin={isAdmin} deletingTarget={deletingTarget} onOpenPage={onOpenPage} onRequestDelete={requestDelete} />
                         ) : (
