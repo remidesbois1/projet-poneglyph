@@ -36,3 +36,15 @@ test('a slow database answers 504 with the budget code', async (t) => {
     assert.equal((await response.json()).code, 'OCR_SEARCH_BUDGET_EXCEEDED');
   });
 });
+
+test('a search function missing from the database answers 503 with a French message', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const missing = async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+  await withApp(searchApp(abortable(missing)), async (url) => {
+    const response = await post(url);
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.code, 'OCR_SEARCH_UNAVAILABLE');
+    assert.match(body.error, /recherche par image n’est pas encore disponible/);
+  });
+});
