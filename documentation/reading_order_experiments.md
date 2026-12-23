@@ -1,5 +1,10 @@
 # Reading order experiments
 
+> **Remplacé le 27 août 2026.** Ces expériences concernent les anciens modèles OneShot,
+> qui ne sont plus utilisés. Le site utilise ReaderNet, décrit dans
+> [`reading_order_ml.md`](reading_order_ml.md). Les scripts cités ont été supprimés du
+> dépôt ; ils restent dans l'historique git. Page conservée comme archive.
+
 Generated: 2026-07-02T21:56:08.956143+00:00
 
 ## Current pipeline
@@ -12,7 +17,7 @@ ranking, which isolates assignment mistakes from detector mistakes.
 
 ## Protocol
 
-- Split source: `C:\Users\remis\Documents\Projet Git\projet-one-piece-indexer\docker_scripts\train_panel_detector\dataset\manifest.json`
+- Split source: `docker_scripts/train_panel_detector/dataset/manifest.json` (removed)
 - Development pages: 126
 - Train pages: 101
 - Validation pages: 25
@@ -98,14 +103,3 @@ ranking, which isolates assignment mistakes from detector mistakes.
 - Metrics: `docker_scripts/train_reading_order/metrics/reading_order_benchmark.json`
 - Predictions: `docker_scripts/train_reading_order/predictions/benchmark_page_orders.json`
 - Optional ONNX: `docker_scripts/train_reading_order/models/global_bubble_order.onnx`
-
-## Reproduction
-
-```powershell
-python docker_scripts/train_reading_order/train_reading_order.py
-python docker_scripts/train_reading_order/benchmark_reading_order.py
-python docker_scripts/package_one_shot_models/prepare_and_upload.py
-cd frontend
-npm run lint
-npm run build
-```

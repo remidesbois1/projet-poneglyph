@@ -1,84 +1,76 @@
-# Système d'ordre de lecture one-shot
+# Ordre de lecture : ReaderNet
 
-Ce document décrit le remplacement de ReaderNet par un bundle ONNX unique publié sur Hugging Face :
+Le navigateur calcule l'ordre de lecture avec
+[`Remidesbois/poneglyph-readernet`](https://huggingface.co/Remidesbois/poneglyph-readernet),
+en service depuis le 27 août 2026. La révision exacte et les empreintes des fichiers sont dans
+`packages/shared/src/model-registry.json`. Le code est dans
+`frontend/src/workers/detection.worker.js`.
 
-[`Remidesbois/YoloPiece_OneShot_Models`](https://huggingface.co/Remidesbois/YoloPiece_OneShot_Models)
+## Modèles
 
-Le worker navigateur charge les détecteurs et les rankers depuis ce dépôt. Le chemin one-shot Gemini/Poneglyph garde l'ordre renvoyé par le modèle OCR ; les détections servent uniquement à aligner ou corriger les boîtes.
+| Fichier | Rôle | Entraînement |
+|---|---|---|
+| `bubble_detector.onnx` | YOLO26n, détecte les bulles | [`retrain_ppocr_pipeline`](../docker_scripts/retrain_ppocr_pipeline/README.md) |
+| `panel_detector.onnx` | YOLO11n-seg, détecte les cases | [`train_polygon_panel`](../docker_scripts/train_polygon_panel/README.md) |
+| `ordering.onnx` | deux petits réseaux : ordre des cases (96 mesures par paire) et ordre des bulles d'une case (102 mesures) | [`train_reading_order`](../docker_scripts/train_reading_order/README.md) |
 
-## Architecture
+## Calcul de l'ordre
 
-Le bundle contient quatre artefacts ONNX :
+1. Détecter les cases et les bulles.
+2. Pour chaque paire de cases `(A, B)`, dans les deux sens, estimer la probabilité que `A`
+   soit lue avant `B`. Le score d'une case est la somme de ses probabilités ; l'ordre
+   suit les scores décroissants.
+3. Rattacher chaque bulle à la case qui contient son centre. Si plusieurs cases le
+   contiennent, prendre la plus petite ; si aucune ne le contient, la plus proche.
+4. Classer les bulles de la même façon, à l'intérieur de chaque case seulement. Aucun
+   modèle ne trie les bulles de toute la page.
+5. Sans modèle d'ordre ou sans case exploitable, trier les bulles de droite à gauche par
+   bandes horizontales.
 
-| Fichier | Rôle |
-|---|---|
-| `bubble_detector.onnx` | Détecte les bulles sur la page. |
-| `panel_detector.onnx` | Détecte les cases pour assigner les bulles à un contexte de lecture. |
-| `panel_order.onnx` | Classe les cases par paires. |
-| `bubble_order.onnx` | Classe les bulles à l'intérieur de chaque case par paires. |
+Le navigateur remplace le contour d'une case par son rectangle. Les scores mesurés avec les
+polygones annotés sont donc légèrement différents de ceux du site.
 
-Les deux rankers remplacent ReaderNet. Ils prennent des features géométriques normalisées, évaluent chaque paire `(A, B)`, puis produisent une probabilité que `A` soit lu avant `B`. Le worker agrège ces scores pour obtenir l'ordre final.
+Avec les OCR de page entière dans le cloud, l'ordre renvoyé par l'OCR est conservé : les
+détections servent seulement à corriger les boîtes.
 
-## Entraînement
+## Mesures
 
-Le pipeline est dans `docker_scripts/train_reading_order/`.
+Sur les 51 pages de validation, avec les cases annotées :
 
-- `train_reading_order.py` entraîne deux rankers `sklearn-logistic`.
-- `models/panel_order.onnx` et `models/bubble_order.onnx` sont exportés avec `onnx`.
-- L'export est validé avec `onnx.checker` et une comparaison ONNX Runtime contre Python.
-- Les rapports sont écrits dans `metrics/reading_order_metrics.json`.
-
-## Métriques test
-
-Dernier run validé :
-
-| Mesure | Valeur |
+| Mesure | Résultat |
 |---|---:|
-| Pages train / test | 63 / 16 |
-| Panel pair accuracy | 1.0000 |
-| Bubble pair accuracy | 0.9928 |
-| Panel exact order | 1.0000 |
-| Bubble exact order inside panels | 0.9818 |
-| Page full accuracy | 0.9375 (15/16) |
+| Pages dont toutes les cases sont dans le bon ordre | 51 / 51 |
+| Cases à plusieurs bulles entièrement dans le bon ordre, bulles du détecteur | 132 / 138 |
+| Même mesure avec les rectangles utilisés par le site | 131 / 139 |
+| Même mesure avec les cases détectées et les bulles annotées | 125 / 139 |
 
-## Benchmark expérimental
+Ces pages ont aussi servi à choisir les modèles : ce n'est pas un test indépendant.
 
-Le script `docker_scripts/train_reading_order/benchmark_reading_order.py`
-formalise la baseline `current_panel_then_in_panel_ranker` et compare les
-variantes globales, assignment-aware et panel-less sans utiliser le test split
-pour choisir les hyperparamètres.
+## Réentraîner
 
-Les résultats reproductibles sont écrits dans :
+Les annotations sont faites avec
+[`scripts/polygon_case_annotator`](../scripts/polygon_case_annotator/README.md). Le split de
+chaque page y est enregistré et ne change plus. L'entraînement prend moins d'une minute
+sur un processeur :
 
-- `docker_scripts/train_reading_order/metrics/reading_order_benchmark.json`
-- `docker_scripts/train_reading_order/predictions/benchmark_page_orders.json`
-- `documentation/reading_order_experiments.md`
-
-Le correcteur global `global_bubble_order.onnx` n'est exporté et activé dans le
-packaging que si une variante compatible ONNX Runtime Web bat clairement la
-baseline sur le holdout.
-
-Le benchmark accepte aussi `--detection-predictions` pour rejouer un pipeline
-plus proche du worker avec des boîtes YOLO pré-exportées. Dans ce mode,
-l'expérience `current_detector_replay_pipeline` ordonne les panels détectés,
-assigne les bulles détectées, puis remappe les boîtes aux IDs ground truth par
-IoU afin de mesurer les erreurs de détection, d'assignation et d'ordre ensemble.
-Le fichier de replay peut être généré avec
-`docker_scripts/train_reading_order/export_detection_replay_predictions.py` dès
-que le dossier d'annotations panel contient les images locales.
-
-## Packaging Hugging Face
-
-Le package est préparé avec :
-
-```bash
-python docker_scripts/package_one_shot_models/prepare_and_upload.py
+```powershell
+python -m pip install -r docker_scripts/train_reading_order/requirements.txt
+python docker_scripts/train_reading_order/train_rankers.py
+python docker_scripts/package_readernet_models/build_package.py
 ```
 
-L'upload se fait avec :
+`build_package.py` réunit les deux réseaux dans `ordering.onnx`, reprend les détecteurs publiés
+en vérifiant leur empreinte, contrôle l'égalité numérique et écrit la fiche. Ajouter
+`--publish` pour l'envoyer, puis inscrire la nouvelle révision dans le registre.
 
-```bash
-python docker_scripts/package_one_shot_models/prepare_and_upload.py --upload
-```
+Le code d'entraînement d'origine avait été perdu. Il a été reconstruit à partir du modèle
+publié : le nombre de paires et la normalisation sont identiques, et l'évaluation du modèle
+en service redonne exactement 51/51 et 131/139. Un nouvel entraînement complet donne
+51/51 et 131/138.
 
-Le script copie les artefacts ONNX, ajoute les métriques, génère `model_manifest.json`, puis publie le dossier sur Hugging Face.
+Après toute modification des mesures géométriques du worker, lancer
+`node docker_scripts/train_reading_order/feature_parity.mjs` : le script compare le
+worker au code Python.
+
+L'ancien système (modèles OneShot, régression logistique) est décrit dans
+[`reading_order_experiments.md`](reading_order_experiments.md).

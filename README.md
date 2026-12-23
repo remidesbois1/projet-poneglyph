@@ -255,6 +255,7 @@ Les pipelines d’export, d’entraînement, d’évaluation et de publication s
 | Confiance de LightOnOCR 2 et Surya | [`documentation/ocr_confidence_lighton_surya_analysis.md`](documentation/ocr_confidence_lighton_surya_analysis.md) |
 | Modèles d’ordre de lecture | [`documentation/reading_order_ml.md`](documentation/reading_order_ml.md) |
 | Expériences sur l’ordre de lecture | [`documentation/reading_order_experiments.md`](documentation/reading_order_experiments.md) |
+| Évaluation des modèles : jeux de test et règles | [`documentation/ml_evaluation.md`](documentation/ml_evaluation.md) |
 | Provenance des benchmarks | [`documentation/generated/model-benchmarks.md`](documentation/generated/model-benchmarks.md) |
 | Suivi des entraînements | [`docker_scripts/TRAINING_JOBS.md`](docker_scripts/TRAINING_JOBS.md) |
 
