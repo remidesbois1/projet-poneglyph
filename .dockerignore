@@ -1,12 +1,23 @@
 .git
-docs
+.github
+documentation
 docker_scripts
 desktop_backend
+scripts
+weights
+output
+tmp
 frontend/src-tauri
+frontend/bench
+frontend/public/models
 backend/models
+backend/test
 **/node_modules
 **/.next
 **/target
+**/temp_uploads
+**/.pytest_cache
+**/.ruff_cache
 **/*.log
 
 **/.env*

@@ -1,12 +1,17 @@
 .git
+.github
 frontend
-docs
+documentation
 docker_scripts
 desktop_backend
+scripts
+weights
+output
+tmp
 
 **/node_modules
-**/.next
 **/target
+**/temp_uploads
 **/*.log
 
 backend/models

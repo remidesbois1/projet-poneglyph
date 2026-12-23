@@ -6,21 +6,15 @@ COPY package.json package-lock.json ./
 COPY backend/package.json ./backend/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 
+# The lockfile holds the linux binaries of sharp; loading it here fails the build if they are missing.
 RUN npm ci \
     --workspace=backend \
     --workspace=@poneglyph/shared \
     --include=optional \
     --omit=dev \
-    && npm install \
-    --workspace=backend \
-    --no-save \
-    --include=optional \
-    --omit=dev \
-    --os=linux \
-    --cpu=x64 \
-    --libc=glibc \
-    sharp@0.35.6 \
-    && node -e "require('sharp'); console.log('sharp linux-x64 OK')"
+    --no-audit \
+    --no-fund \
+    && node -e "require('sharp'); console.log('sharp linux OK')"
 
 
 FROM node:22.14.0-bookworm-slim AS runner
@@ -36,6 +30,15 @@ COPY package.json ./
 COPY backend ./backend
 COPY packages/shared ./packages/shared
 
+# Uploads and archives are written to the system temporary directory, never under /app.
+USER node
+WORKDIR /app/backend
+
 EXPOSE 3001
 
-CMD ["npm", "--workspace", "backend", "run", "start"]
+# Liveness only. /readyz also checks Supabase and R2: read it after a deployment.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3001) + '/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+
+# node receives SIGTERM directly, without npm in between.
+CMD ["node", "src/index.js"]
