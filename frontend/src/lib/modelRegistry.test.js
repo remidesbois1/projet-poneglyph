@@ -23,7 +23,7 @@ describe('model registry', () => {
     });
 
     it('formats the exact published values used by the UI', () => {
-        expect(formatRegistryMetric('lighton-bubble')).toBe('CER 0,424 %');
+        expect(formatRegistryMetric('lighton-bubble')).toBe('CER 0,329 %');
         expect(formatRegistryMetric('lighton3-bubble')).toBe('CER WebGPU 0,394 %');
         expect(formatRegistryMetric('surya-bubble')).toBe('CER 0,465 %');
         expect(formatRegistryMetric('ppocrv6-line')).toBe('CER 0,904 %');

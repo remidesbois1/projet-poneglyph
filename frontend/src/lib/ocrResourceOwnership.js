@@ -1,8 +1,9 @@
+// @ts-check
 // Shared by annotation, batch and native consumers in this JS application session.
 // Native inference remains serialized a second time by FastAPI's inference_lock.
 let owner = null;
 let active = 0;
-export function assertOcrAccess(requester = null) {
+function assertOcrAccess(requester = null) {
     if (owner && owner !== requester) throw new Error('Un lot OCR utilise les ressources locales. Mettez-le en pause avant une annotation.');
 }
 export function beginOcrOperation(requester = null) {

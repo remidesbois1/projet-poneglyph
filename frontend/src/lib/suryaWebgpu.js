@@ -2,11 +2,11 @@ import * as ort from 'onnxruntime-web/webgpu';
 import { PreTrainedTokenizer } from '@huggingface/transformers';
 import { half } from './falconPreprocessing';
 import { prepareSuryaImage, suryaRotary, cleanSuryaText } from './suryaPreprocessing';
-import { downloadModel } from './modelDownload';
+import { browserModelBase } from './browserModels';
+import { downloadModel, fetchModelJson } from './modelDownload';
 import { SuryaFusedDecoder } from './suryaFusedDecoder';
 
-export const SURYA_MODEL_BASE = process.env.NEXT_PUBLIC_SURYA_MODEL_BASE ||
-    'https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr/resolve/24a589633c9c4b57663bfc019b132f11b45f9eb8/onnx';
+export const SURYA_MODEL_BASE = process.env.NEXT_PUBLIC_SURYA_MODEL_BASE || `${browserModelBase('suryaWebgpu')}/onnx`;
 const SURYA_SOURCE_SHA256 = '8fa50e74b2ae134e5a8f0269cee2f8a41cfd586096bb8891eb1f3bd676b1dca7';
 
 export class SuryaWebGPU {
@@ -37,14 +37,13 @@ export class SuryaWebGPU {
                 (await localResponse.json().catch(() => null))?.source_sha256 === this.descriptor.localSourceSha256)) base = local;
         }
         base = new URL(base, self.location.origin).href.replace(/\/$/, '');
-        const getJson = async name => {
-            const response = await fetch(`${base}/${name}`);
-            if (!response.ok) throw new Error(`Fichier ${this.descriptor.label} manquant : ${name} (${response.status}).`);
-            return response.json();
-        };
-        const [manifest, tokenizer, tokenizerConfig] = await Promise.all([
-            getJson('browser_manifest.json'), getJson('tokenizer.json'), getJson('tokenizer_config.json')]);
+        const getJson = async (name, file) => (file
+            ? JSON.parse(new TextDecoder().decode(await downloadModel(`${base}/${name}`, file)))
+            : fetchModelJson(`${base}/${name}`));
+        const manifest = await getJson('browser_manifest.json');
         this.descriptor.validateManifest?.(manifest);
+        const [tokenizer, tokenizerConfig] = await Promise.all(['tokenizer.json', 'tokenizer_config.json']
+            .map(name => getJson(name, manifest.files[name])));
         this.manifest = manifest;
         const useFused = options.mode !== 'onnx' && !!manifest.files['decode_weights.json'];
         if (options.mode === 'fused' && !useFused) throw new Error('Index des poids fusionnés absent du modèle.');
@@ -76,14 +75,14 @@ export class SuryaWebGPU {
                     extra: { session: { disable_cpu_ep_fallback: '1' } },
                 });
                 if (name === 'decoder') {
+                    this.device = await ort.env.webgpu.device;
                     if (useFused) {
                         if (!manifest.files['decode_weights.json']) throw new Error('Index des poids fusionnés absent du modèle.');
-                        const indexBytes = await downloadModel(`${base}/decode_weights.json`, manifest.files['decode_weights.json']);
-                        const index = JSON.parse(new TextDecoder().decode(indexBytes));
+                        const index = await getJson('decode_weights.json', manifest.files['decode_weights.json']);
                         if (index.schema !== 1 || index.source_sha256 !== manifest.source_sha256 || index.data_sha256 !== manifest.files['decoder.onnx.data'].sha256) {
                             throw new Error('L’index GPU ne correspond pas aux poids ONNX.');
                         }
-                        this.fused = new SuryaFusedDecoder(await ort.env.webgpu.device, this.options);
+                        this.fused = new SuryaFusedDecoder(this.device, this.options);
                         await this.fused.load(index, data);
                     } else {
                         const decodeGraph = await downloadModel(`${base}/decode.onnx`, manifest.files['decode.onnx']);

@@ -1,10 +1,13 @@
 import * as ort from 'onnxruntime-web';
+import { browserModelFile } from '../lib/browserModels';
+import { downloadModel } from '../lib/modelDownload';
 
 ort.env.wasm.wasmPaths = new URL('/onnx/', self.location.origin).href;
 ort.env.wasm.simd = true;
 ort.env.wasm.proxy = false;
 
-const MODEL_PATH = new URL('/api/models/page-type', self.location.origin).href;
+// Served through the Next origin: the Hugging Face redirect is not readable from this isolated worker.
+const MODEL_URL = new URL('/api/models/page-type', self.location.origin).href;
 const LABELS = ['cover', 'story_page', 'annexe', 'summary'];
 const IMAGE_SIZE = 224;
 const RESIZE_SIZE = 256;
@@ -14,12 +17,7 @@ const STD = [0.229, 0.224, 0.225];
 let session = null;
 let runtime = null;
 
-async function createSession(executionProviders) {
-    const response = await fetch(MODEL_PATH);
-    if (!response.ok) {
-        throw new Error(`Impossible de charger le modele de type de page (HTTP ${response.status}).`);
-    }
-    const model = await response.arrayBuffer();
+function createSession(model, executionProviders) {
     return ort.InferenceSession.create(model, {
         executionProviders,
         graphOptimizationLevel: 'all',
@@ -29,12 +27,14 @@ async function createSession(executionProviders) {
 async function ensureSession() {
     if (session) return { session, runtime };
 
+    const { bytes, sha256 } = browserModelFile('page-type-classifier', 'page_type_classifier.onnx');
+    const model = await downloadModel(MODEL_URL, { bytes, sha256 });
     try {
-        session = await createSession(['webgpu']);
+        session = await createSession(model, ['webgpu']);
         runtime = 'webgpu';
     } catch (webgpuError) {
         console.warn('[PageTypeWorker] WebGPU indisponible, bascule WASM.', webgpuError);
-        session = await createSession(['wasm']);
+        session = await createSession(model, ['wasm']);
         runtime = 'wasm';
     }
     return { session, runtime };

@@ -6,6 +6,7 @@ import { useWorker } from '@/context/WorkerContext';
 import { useTauriLocalOcrContext } from '@/context/TauriLocalOcrContext';
 import { useAiModelConfig } from '@/hooks/useAiModelConfig';
 import { canDownloadMissingLocalModel } from '@/components/localModelRecovery';
+import { GOOGLE_API_KEY_STORAGE_KEY, readAiKey } from '@/lib/aiKeys';
 import { getChatGptStatus, runChatGptPageOcr, subscribeToChatGptAuth } from '@/lib/chatGptDesktop';
 import { generateDeepSeekOneShotBubbles } from '@/lib/deepseekClient';
 import { getDeepSeekApiKey } from '@/lib/deepseekConfig';
@@ -15,8 +16,6 @@ import { generateGlmOneShotBubbles } from '@/lib/mistralClient';
 import { capitalizeOcrSentenceStarts } from '@/lib/ocr-utils';
 import { DEFAULT_OCR_MODEL_KEYS, OCR_MODELS, getOcrModelLabel, getOcrModelName, isSelectableOcrModel } from '@/lib/ocrModels';
 import { cropImage, cropImageBitmap } from '@/lib/utils';
-
-const GEMINI_KEY_STORAGE_KEY = 'google_api_key';
 
 /** TauriLocalOcrContext field names for each desktop model. */
 const LOCAL_MODEL_FIELDS = Object.freeze({
@@ -51,17 +50,8 @@ function getReadyLocalRuntime(local, model) {
     return runtime;
 }
 
-function readStoredKey(storageKey) {
-    try {
-        // Node's server-side localStorage getter emits an ExperimentalWarning; only browsers hold keys.
-        if (typeof window === 'undefined') return '';
-        return window.localStorage?.getItem(storageKey)?.trim() || '';
-    }
-    catch { return ''; }
-}
-
 function readKeyAccess() {
-    return { gemini: Boolean(readStoredKey(GEMINI_KEY_STORAGE_KEY)), deepseek: Boolean(getDeepSeekApiKey()), mistral: Boolean(getMistralApiKey()) };
+    return { gemini: Boolean(readAiKey(GOOGLE_API_KEY_STORAGE_KEY)), deepseek: Boolean(getDeepSeekApiKey()), mistral: Boolean(getMistralApiKey()) };
 }
 
 function readSelection(storageKey, selectableKeys) {
@@ -74,10 +64,6 @@ function readSelection(storageKey, selectableKeys) {
     }
 }
 
-function abortError() {
-    return new DOMException('Requête annulée.', 'AbortError');
-}
-
 /**
  * Readiness of one model: `ready`, `loading` (with `progress`), `load`, `download`,
  * `setup` (API key or account missing) or `unavailable` (local server unreachable).
@@ -86,7 +72,7 @@ export function getOcrModelState(model, { modelStates, local, access }) {
     if (model.engine === 'onnx') {
         const state = modelStates?.[model.key];
         if (state?.status === 'ready') return { status: 'ready' };
-        if (state?.status === 'loading') return { status: 'loading', progress: state.progress ?? 0, message: 'Chargement' };
+        if (state?.status === 'loading') return { status: 'loading', progress: state.progress ?? 0, message: 'Téléchargement et préparation' };
         return { status: 'load', message: state?.status === 'error' ? state.error || 'Échec du chargement' : null };
     }
     if (model.engine === 'tauri') {
@@ -113,15 +99,24 @@ export function getOcrModelState(model, { modelStates, local, access }) {
  * Bubble and page models share one list; only the scope decides how they are run.
  */
 export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}) {
-    const { workers, modelStates, loadModel, runOcr } = useWorker();
+    const { modelStates, loadModel, unloadModel, runOcr } = useWorker();
     const local = useTauriLocalOcrContext();
     const aiModelConfig = useAiModelConfig();
     const [access, setAccess] = useState(() => ({ ...readKeyAccess(), chatgpt: false, chatgptAvailable: false }));
-    const latest = useRef({ workers, modelStates, local });
+    const latestLocal = useRef(local);
     useEffect(() => {
-        latest.current = { workers, modelStates, local };
+        latestLocal.current = local;
     });
-    const workerWaiters = useRef(new Map());
+    const loadedKeys = useRef(new Set());
+
+    // Browser models weigh up to 1.7 GB each: they leave memory with the editor.
+    useEffect(() => {
+        const keys = loadedKeys.current;
+        return () => {
+            for (const key of keys) unloadModel(key);
+            keys.clear();
+        };
+    }, [unloadModel]);
 
     const selectionStorageKey = isSandbox ? 'sandboxSelectedOcrModelKeys' : 'selectedOcrModelKeys';
     const selectableKeys = useMemo(() => Object.values(OCR_MODELS)
@@ -133,14 +128,14 @@ export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}
 
     const toggleOcrModel = useCallback((modelKey) => {
         if (!selectableKeys.includes(modelKey)) return;
-        setSelectedOcrModelKeys(previous => {
-            const next = previous.includes(modelKey)
-                ? previous.filter(key => key !== modelKey)
-                : [...previous, modelKey];
-            localStorage.setItem(selectionStorageKey, JSON.stringify(next));
-            return next;
-        });
-    }, [selectableKeys, selectionStorageKey]);
+        const selected = selectedOcrModelKeys.includes(modelKey);
+        const next = selected
+            ? selectedOcrModelKeys.filter(key => key !== modelKey)
+            : [...selectedOcrModelKeys, modelKey];
+        localStorage.setItem(selectionStorageKey, JSON.stringify(next));
+        setSelectedOcrModelKeys(next);
+        if (selected && loadedKeys.current.delete(modelKey)) unloadModel(modelKey);
+    }, [selectableKeys, selectedOcrModelKeys, selectionStorageKey, unloadModel]);
 
     const mounted = useRef(false);
     const applyChatGptStatus = useCallback((status) => {
@@ -184,6 +179,7 @@ export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}
         for (const model of models) {
             if (!model.selected || !['load', 'download'].includes(model.status)) continue;
             if (model.engine === 'onnx') {
+                loadedKeys.current.add(model.key);
                 loadModel(model.key);
                 continue;
             }
@@ -196,79 +192,31 @@ export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}
         }
     }, [loadModel, local, models]);
 
-    useEffect(() => {
-        const entries = Object.entries(workers || {});
-        const listeners = entries.map(([modelKey, worker]) => {
-            const onMessage = ({ data }) => {
-                const waiter = data?.requestId ? workerWaiters.current.get(data.requestId) : null;
-                if (!waiter || (data.status !== 'complete' && data.status !== 'error')) return;
-                workerWaiters.current.delete(data.requestId);
-                if (data.status === 'complete') waiter.resolve(data);
-                else waiter.reject(new Error(data.error || 'Erreur OCR locale'));
-            };
-            const onError = (event) => {
-                for (const [requestId, waiter] of workerWaiters.current) {
-                    if (waiter.modelKey !== modelKey) continue;
-                    workerWaiters.current.delete(requestId);
-                    waiter.reject(new Error(event?.message || 'Worker OCR indisponible.'));
-                }
-            };
-            worker.addEventListener('message', onMessage);
-            worker.addEventListener('error', onError);
-            return { worker, onMessage, onError };
-        });
-        return () => listeners.forEach(({ worker, onMessage, onError }) => {
-            worker.removeEventListener('message', onMessage);
-            worker.removeEventListener('error', onError);
-        });
-    }, [workers]);
-
-    /** Sends an image to a loaded browser model and resolves with the worker's `complete` message. */
-    const runWorker = useCallback((model, image, requestId, signal) => new Promise((resolve, reject) => {
-        if (latest.current.modelStates?.[model.key]?.status !== 'ready') {
-            image.close?.();
-            reject(new Error('modèle non chargé.'));
-            return;
+    /** Interrupts the browser downloads in progress. The parts already received stay cached. */
+    const cancelModelLoading = useCallback(() => {
+        for (const model of models) {
+            if (model.engine !== 'onnx' || model.status !== 'loading') continue;
+            loadedKeys.current.delete(model.key);
+            unloadModel(model.key);
         }
-        if (signal?.aborted) {
-            image.close?.();
-            reject(abortError());
-            return;
-        }
-        const onAbort = () => {
-            if (!workerWaiters.current.delete(requestId)) return;
-            latest.current.workers?.[model.key]?.postMessage({ type: 'cancel', requestId });
-            reject(abortError());
-        };
-        const settle = (callback) => (value) => {
-            signal?.removeEventListener('abort', onAbort);
-            callback(value);
-        };
-        workerWaiters.current.set(requestId, { modelKey: model.key, resolve: settle(resolve), reject: settle(reject) });
-        signal?.addEventListener('abort', onAbort, { once: true });
-        runOcr(image, requestId, model.key).catch(error => {
-            image.close?.();
-            workerWaiters.current.get(requestId)?.reject(error);
-            workerWaiters.current.delete(requestId);
-        });
-    }), [runOcr]);
+    }, [models, unloadModel]);
 
     /** Reads one bubble crop. Resolves with the raw transcript. */
-    const runBubbleModel = useCallback(async (model, image, area, { requestId, signal } = {}) => {
+    const runBubbleModel = useCallback(async (model, image, area, { signal } = {}) => {
         switch (model.engine) {
             case 'onnx': {
-                const data = await runWorker(model, await cropImageBitmap(image, area), `${requestId}:${model.key}:${Date.now()}`, signal);
+                const data = await runOcr(model.key, await cropImageBitmap(image, area), { signal });
                 return data.text || '';
             }
             case 'tauri': {
-                const runtime = getReadyLocalRuntime(latest.current.local, model);
+                const runtime = getReadyLocalRuntime(latestLocal.current, model);
                 const result = await runtime.run(await cropImage(image, area));
                 return result?.text || '';
             }
             default:
                 throw new Error('lecture de bulle non prise en charge.');
         }
-    }, [runWorker]);
+    }, [runOcr]);
 
     /**
      * Reads the whole page. Resolves with `[{ content, bbox }]`, `bbox` normalized to 0–1000.
@@ -279,7 +227,7 @@ export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}
         let bubbles;
         switch (model.engine) {
             case 'onnx': {
-                const data = await runWorker(model, await createImageBitmap(image), `${model.key}:${crypto.randomUUID()}`, signal);
+                const data = await runOcr(model.key, await createImageBitmap(image), { signal });
                 if (data.tokenLimit || data.invalidBlocks) {
                     toast.warning(`${model.label} : ${data.tokenLimit ? 'lecture tronquée, vérifiez les dernières bulles.' : 'zones invalides ignorées.'}`);
                 }
@@ -287,14 +235,14 @@ export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}
                 break;
             }
             case 'tauri': {
-                const runtime = getReadyLocalRuntime(latest.current.local, model);
+                const runtime = getReadyLocalRuntime(latestLocal.current, model);
                 const result = await runtime.run(await pageJpeg());
                 if (result?.error) throw new Error(result.error);
                 bubbles = result?.bubbles;
                 break;
             }
             case 'gemini': {
-                const apiKey = readStoredKey(GEMINI_KEY_STORAGE_KEY);
+                const apiKey = readAiKey(GOOGLE_API_KEY_STORAGE_KEY);
                 if (!apiKey) throw new Error('clé Gemini manquante.');
                 try {
                     bubbles = (await generateOneShotBubbles(image, apiKey)).data;
@@ -327,13 +275,14 @@ export function useOcrModels({ isSandbox = false, allowPageModels = false } = {}
             bbox: bubble.bbox,
             content: model.preserveTranscript ? String(bubble.content ?? '') : capitalizeOcrSentenceStarts(bubble.content),
         }));
-    }, [runWorker]);
+    }, [runOcr]);
 
     return {
         models,
         selectedOcrModelKeys,
         toggleOcrModel,
         prepareSelectedModels,
+        cancelModelLoading,
         refreshModelAccess,
         runBubbleModel,
         runPageModel,

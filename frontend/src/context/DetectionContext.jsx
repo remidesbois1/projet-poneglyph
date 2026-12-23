@@ -1,170 +1,69 @@
 "use client";
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { createAbortError } from '@/lib/searchRequestLifecycle';
-import { assertOcrAccess, beginOcrOperation, withOcrOperation } from '@/lib/ocrResourceOwnership';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { startModelWorker } from '@/lib/modelWorker';
+import { createOcrWorker } from '@/lib/ocrWorkers';
 
 const DetectionContext = createContext();
 
 export const useDetection = () => useContext(DetectionContext);
 
+const IDLE = { status: 'idle', progress: 0, error: null };
+
+/** Bubble detector shared by the annotation editor and the image search. Nothing starts before `loadDetectionModel`. */
 export const DetectionProvider = ({ children }) => {
-    const workerRef = useRef(null);
-    const [detectionWorker, setDetectionWorker] = useState(null);
-    const [detectionStatus, setDetectionStatus] = useState('idle'); 
-    const [downloadProgress, setDownloadProgress] = useState(0);
-    const [downloadStats, setDownloadStats] = useState({ loaded: 0, total: 0 });
-    const detectionStatusRef = useRef(detectionStatus);
-    const nextDetectionRequestIdRef = useRef(1);
-    const releaseLoad = useRef(null);
+    const detectorRef = useRef(null);
+    const [state, setState] = useState(IDLE);
 
-    useEffect(() => {
-        detectionStatusRef.current = detectionStatus;
-    }, [detectionStatus]);
+    const stop = useCallback(() => {
+        const detector = detectorRef.current;
+        detectorRef.current = null;
+        detector?.stop();
+    }, []);
+    useEffect(() => stop, [stop]);
 
-    
-    useEffect(() => {
-        if (!workerRef.current && typeof window !== 'undefined') {
-            workerRef.current = new Worker(new URL('../workers/detection.worker.js', import.meta.url), {
-                type: 'module'
+    /** Resolves once the detector is usable, rejects with the reason. Calling it again after a failure retries. */
+    const loadDetectionModel = useCallback(() => {
+        if (detectorRef.current) return detectorRef.current.ready;
+        const fail = (error) => {
+            detectorRef.current = null;
+            setState({ status: 'error', progress: 0, error: error.message });
+        };
+        try {
+            detectorRef.current = startModelWorker(() => createOcrWorker('readernet-yolo'), {
+                onProgress: ({ progress }) => setState({ status: 'loading', progress: Math.round(progress), error: null }),
+                onFailure: fail,
             });
-            setDetectionWorker(workerRef.current);
-
-            workerRef.current.addEventListener('message', (e) => {
-                const { status, progress, loadedBytes, totalBytes } = e.data;
-
-                if (status === 'download_progress') {
-                    setDetectionStatus('loading');
-                    setDownloadProgress(Math.round(progress || 0));
-                    if (loadedBytes && totalBytes) {
-                        setDownloadStats({ loaded: loadedBytes, total: totalBytes });
-                    }
-                }
-                if (status === 'ready') {
-                    releaseLoad.current?.(); releaseLoad.current = null;
-                    setDetectionStatus('ready');
-                }
-                if (status === 'error') {
-                    releaseLoad.current?.(); releaseLoad.current = null;
-                    setDetectionStatus(e.data.requestId ? 'ready' : 'error');
-                }
-            });
+        } catch (error) {
+            fail(error);
+            const refused = Promise.reject(error);
+            refused.catch(() => {});
+            return refused;
         }
-        return () => { workerRef.current?.terminate(); workerRef.current = null; releaseLoad.current?.(); releaseLoad.current = null; };
+        setState({ status: 'loading', progress: 0, error: null });
+        const { ready } = detectorRef.current;
+        ready.then(() => setState({ status: 'ready', progress: 100, error: null }), () => {});
+        return ready;
     }, []);
 
-    const loadDetectionModel = React.useCallback(() => {
-        assertOcrAccess();
-        if (workerRef.current && detectionStatus === 'idle') {
-            releaseLoad.current = beginOcrOperation();
-            setDetectionStatus('loading');
-            workerRef.current.postMessage({ type: 'init' });
-        }
-    }, [detectionStatus]);
+    const unloadDetectionModel = useCallback(() => {
+        stop();
+        setState(IDLE);
+    }, [stop]);
 
-    
-    const detectBubbles = React.useCallback((blob, options = {}) => {
-        return new Promise((resolve, reject) => {
-            const signal = options.signal;
-            if (signal?.aborted) {
-                reject(createAbortError());
-                return;
-            }
-            if (!workerRef.current || detectionStatusRef.current !== 'ready') {
-                reject(new Error("Modèle de détection non prêt."));
-                return;
-            }
-
-            const currentWorker = workerRef.current;
-            const requestId = `detection-${nextDetectionRequestIdRef.current}`;
-            nextDetectionRequestIdRef.current += 1;
-
-            const cleanup = () => {
-                currentWorker.removeEventListener('message', handleMessage);
-                signal?.removeEventListener('abort', handleAbort);
-            };
-            const handleAbort = () => {
-                cleanup();
-                currentWorker.postMessage({ type: 'cancel', requestId });
-                reject(createAbortError());
-            };
-            const handleMessage = (e) => {
-                const { status, requestId: responseRequestId, boxes, debug, error } = e.data;
-                if (responseRequestId !== requestId) return;
-                if (status === 'complete') {
-                    cleanup();
-                    resolve(options.returnDebug ? { boxes, debug } : boxes);
-                }
-                if (status === 'error') {
-                    cleanup();
-                    reject(new Error(error));
-                }
-            };
-
-            currentWorker.addEventListener('message', handleMessage);
-            signal?.addEventListener('abort', handleAbort, { once: true });
-            currentWorker.postMessage({
-                type: 'run',
-                requestId,
-                imageBlob: blob,
-                debug: Boolean(options.debug || options.returnDebug)
-            });
-        });
+    const detectBubbles = useCallback(async (imageBlob, { signal, debug = false } = {}) => {
+        if (!detectorRef.current) throw new Error('Le détecteur de bulles n’est pas chargé.');
+        const { boxes, debug: details } = await detectorRef.current.run({ imageBlob, debug }, { signal });
+        return debug ? { boxes, debug: details } : boxes;
     }, []);
 
-    const detectBubblesPositionsOnly = React.useCallback((blob, { signal } = {}) => {
-        return new Promise((resolve, reject) => {
-            if (signal?.aborted) {
-                reject(createAbortError());
-                return;
-            }
-            if (!workerRef.current || detectionStatusRef.current !== 'ready') {
-                reject(new Error("Modèle de détection non prêt."));
-                return;
-            }
+    const value = useMemo(() => ({
+        detectionStatus: state.status,
+        detectionError: state.error,
+        downloadProgress: state.progress,
+        loadDetectionModel,
+        unloadDetectionModel,
+        detectBubbles,
+    }), [state, loadDetectionModel, unloadDetectionModel, detectBubbles]);
 
-            const currentWorker = workerRef.current;
-            const requestId = `detection-positions-${nextDetectionRequestIdRef.current}`;
-            nextDetectionRequestIdRef.current += 1;
-
-            const cleanup = () => {
-                currentWorker.removeEventListener('message', handleMessage);
-                signal?.removeEventListener('abort', handleAbort);
-            };
-            const handleAbort = () => {
-                cleanup();
-                currentWorker.postMessage({ type: 'cancel', requestId });
-                reject(createAbortError());
-            };
-            const handleMessage = (e) => {
-                const { status, requestId: responseRequestId, boxes, error } = e.data;
-                if (responseRequestId !== requestId) return;
-                if (status === 'complete') {
-                    cleanup();
-                    resolve(boxes);
-                }
-                if (status === 'error') {
-                    cleanup();
-                    reject(new Error(error));
-                }
-            };
-
-            currentWorker.addEventListener('message', handleMessage);
-            signal?.addEventListener('abort', handleAbort, { once: true });
-            currentWorker.postMessage({ type: 'run-positions-only', requestId, imageBlob: blob });
-        });
-    }, []);
-
-    return (
-        <DetectionContext.Provider value={{
-            detectionWorker,
-            detectionStatus,
-            loadDetectionModel,
-            downloadProgress,
-            downloadStats,
-            detectBubbles: (blob, options) => withOcrOperation(null, () => detectBubbles(blob, options)),
-            detectBubblesPositionsOnly: (blob, options) => withOcrOperation(null, () => detectBubblesPositionsOnly(blob, options))
-        }}>
-            {children}
-        </DetectionContext.Provider>
-    );
+    return <DetectionContext.Provider value={value}>{children}</DetectionContext.Provider>;
 };

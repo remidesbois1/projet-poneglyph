@@ -1,12 +1,17 @@
 import { AutoModel, Qwen2Tokenizer, env } from '@huggingface/transformers';
+import registry from '@poneglyph/shared/model-registry.json';
+import { registryModelBase } from '../lib/browserModels';
+import { fetchModelJson } from '../lib/modelDownload';
 import { getPrompt } from '../lib/promptConfig';
 
-env.allowRemoteModels = false;
-env.allowLocalModels = true;
+env.allowRemoteModels = true;
+env.allowLocalModels = false;
 env.useBrowserCache = true;
+// Its runtime cache imports blob: modules, which the site's Content-Security-Policy refuses.
+env.useWasmCache = false;
 
-const MODEL_PATH = 'models/f2llm-v2-160m-one-piece-retrieval';
-const MODEL_PUBLIC_PATH = '/models/f2llm-v2-160m-one-piece-retrieval';
+const { repository: MODEL_ID, revision: MODEL_REVISION } = registry.models['f2llm-retrieval'].artifact;
+const MODEL_BASE = registryModelBase('f2llm-retrieval');
 const EXPECTED_DIM = 640;
 
 let model = null;
@@ -16,11 +21,9 @@ let loadingPromise = null;
 const activeRequestIds = new Set();
 const cancelledRequestIds = new Set();
 
-env.localModelPath = `${self.location.origin}/`;
-
-function publicModelUrl(filePath) {
-    return new URL(`${MODEL_PUBLIC_PATH}/${filePath}`, self.location.origin).toString();
-}
+// Transformers.js needs the runtime files of its own ONNX Runtime version.
+const RUNTIME = new URL('/onnx/transformers/ort-wasm-simd-threaded.asyncify', self.location.origin).href;
+env.backends.onnx.wasm.wasmPaths = { mjs: `${RUNTIME}.mjs`, wasm: `${RUNTIME}.wasm` };
 
 function normalize(vector) {
     let norm = 0;
@@ -60,15 +63,10 @@ function progressCallback(data) {
 
 async function loadWithDevice(selectedDevice) {
     const [tokenizerJSON, tokenizerConfig, loadedModel] = await Promise.all([
-        fetch(publicModelUrl('tokenizer.json')).then(response => {
-            if (!response.ok) throw new Error(`tokenizer.json introuvable (${response.status})`);
-            return response.json();
-        }),
-        fetch(publicModelUrl('tokenizer_config.json')).then(response => {
-            if (!response.ok) throw new Error(`tokenizer_config.json introuvable (${response.status})`);
-            return response.json();
-        }),
-        AutoModel.from_pretrained(MODEL_PATH, {
+        fetchModelJson(`${MODEL_BASE}/tokenizer.json`),
+        fetchModelJson(`${MODEL_BASE}/tokenizer_config.json`),
+        AutoModel.from_pretrained(MODEL_ID, {
+            revision: MODEL_REVISION,
             dtype: 'fp32',
             device: selectedDevice,
             model_file_name: 'model',

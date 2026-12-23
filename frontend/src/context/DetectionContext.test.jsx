@@ -1,102 +1,82 @@
-import React from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkerMock } from './workerMock.testUtils';
 import { DetectionProvider, useDetection } from './DetectionContext';
 
-class WorkerMock {
-    constructor() {
-        this.listeners = new Map();
-        this.postMessage = vi.fn();
-        this.terminate = vi.fn();
-        WorkerMock.instances.push(this);
-    }
+let hook;
+const renderProvider = () => { hook = renderHook(() => useDetection(), { wrapper: DetectionProvider }).result; };
+const load = async () => {
+    let ready;
+    await act(async () => { ready = hook.current.loadDetectionModel(); });
+    return { ready, worker: WorkerMock.instances.at(-1) };
+};
 
-    addEventListener(type, listener) {
-        const listeners = this.listeners.get(type) || [];
-        listeners.push(listener);
-        this.listeners.set(type, listeners);
-    }
+describe('bubble detector', () => {
+    beforeEach(() => { WorkerMock.reset(); vi.stubGlobal('Worker', WorkerMock); });
+    afterEach(() => { vi.unstubAllGlobals(); });
 
-    removeEventListener(type, listener) {
-        const listeners = this.listeners.get(type) || [];
-        this.listeners.set(type, listeners.filter(candidate => candidate !== listener));
-    }
-
-    emit(data) {
-        for (const listener of [...(this.listeners.get('message') || [])]) {
-            listener({ data });
-        }
-    }
-}
-
-WorkerMock.instances = [];
-
-describe('DetectionContext request cancellation', () => {
-    let detection;
-
-    function Consumer() {
-        detection = useDetection();
-        return null;
-    }
-
-    beforeEach(() => {
-        WorkerMock.instances = [];
-        vi.stubGlobal('Worker', WorkerMock);
+    it('starts no worker before it is asked to, and stops it with the provider', async () => {
+        renderProvider();
+        expect(WorkerMock.instances).toHaveLength(0);
+        const { worker } = await load();
+        await load();
+        expect(WorkerMock.instances).toHaveLength(1);
+        cleanup();
+        expect(worker.isTerminated).toBe(true);
     });
 
-    afterEach(() => {
-        vi.unstubAllGlobals();
+    it('reports a failed load as an error, then loads again with a fresh worker', async () => {
+        renderProvider();
+        const { ready, worker } = await load();
+        await act(async () => worker.emit({ status: 'error', error: 'Serveur de modèles injoignable.' }));
+        await expect(ready).rejects.toThrow('injoignable');
+        expect(hook.current).toMatchObject({ detectionStatus: 'error', detectionError: 'Serveur de modèles injoignable.' });
+        await expect(hook.current.detectBubbles(new Blob(['page']))).rejects.toThrow('pas chargé');
+        expect(worker.isTerminated).toBe(true);
+
+        const retry = await load();
+        expect(retry.worker).not.toBe(worker);
+        await act(async () => retry.worker.emit({ status: 'ready' }));
+        await expect(retry.ready).resolves.toBeUndefined();
+        expect(hook.current).toMatchObject({ detectionStatus: 'ready', detectionError: null });
     });
 
-    it('routes responses by requestId and ignores a cancelled image result', async () => {
-        render(
-            <DetectionProvider>
-                <Consumer />
-            </DetectionProvider>
-        );
-        await waitFor(() => expect(WorkerMock.instances).toHaveLength(1));
-        const worker = WorkerMock.instances[0];
+    it('settles everything when the worker itself crashes', async () => {
+        renderProvider();
+        const { worker } = await load();
+        await act(async () => worker.emit({ status: 'ready' }));
+        const pending = hook.current.detectBubbles(new Blob(['page']));
+        pending.catch(() => {});
+        await act(async () => worker.fail('Script introuvable'));
+        await expect(pending).rejects.toThrow('Script introuvable');
+        expect(hook.current.detectionStatus).toBe('error');
+    });
 
-        act(() => detection.loadDetectionModel());
-        act(() => worker.emit({ status: 'ready' }));
-        await waitFor(() => expect(detection.detectionStatus).toBe('ready'));
+    it('keeps the detector ready when a single detection fails', async () => {
+        renderProvider();
+        const { worker } = await load();
+        await act(async () => worker.emit({ status: 'ready' }));
+        const pending = hook.current.detectBubbles(new Blob(['page']));
+        worker.emit({ status: 'error', requestId: worker.runs()[0].requestId, error: 'Image illisible' });
+        await expect(pending).rejects.toThrow('Image illisible');
+        expect(hook.current.detectionStatus).toBe('ready');
+    });
 
-        const firstController = new AbortController();
-        const firstPromise = detection.detectBubbles(new Blob(['A']), {
-            signal: firstController.signal,
-        });
-        const secondPromise = detection.detectBubbles(new Blob(['B']));
-        const runMessages = worker.postMessage.mock.calls
-            .map(call => call[0])
-            .filter(message => message.type === 'run');
+    it('routes responses by request and ignores a cancelled one', async () => {
+        renderProvider();
+        const { worker } = await load();
+        await act(async () => worker.emit({ status: 'ready' }));
 
-        expect(runMessages).toHaveLength(2);
-        expect(runMessages[0].requestId).not.toBe(runMessages[1].requestId);
+        const controller = new AbortController();
+        const first = hook.current.detectBubbles(new Blob(['A']), { signal: controller.signal });
+        const second = hook.current.detectBubbles(new Blob(['B']));
+        const [runA, runB] = worker.runs();
+        controller.abort();
+        await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+        expect(worker.sent).toContainEqual({ type: 'cancel', requestId: runA.requestId });
 
-        firstController.abort();
-        await expect(firstPromise).rejects.toMatchObject({ name: 'AbortError' });
-        expect(worker.postMessage).toHaveBeenCalledWith({
-            type: 'cancel',
-            requestId: runMessages[0].requestId,
-        });
-
-        let secondSettled = false;
-        secondPromise.finally(() => {
-            secondSettled = true;
-        });
-        act(() => worker.emit({
-            status: 'complete',
-            requestId: runMessages[0].requestId,
-            boxes: ['A'],
-        }));
-        await Promise.resolve();
-        expect(secondSettled).toBe(false);
-
-        act(() => worker.emit({
-            status: 'complete',
-            requestId: runMessages[1].requestId,
-            boxes: ['B'],
-        }));
-        await expect(secondPromise).resolves.toEqual(['B']);
+        worker.emit({ status: 'complete', requestId: runA.requestId, boxes: ['A'] });
+        worker.emit({ status: 'complete', requestId: runB.requestId, boxes: ['B'] });
+        await expect(second).resolves.toEqual(['B']);
     });
 });

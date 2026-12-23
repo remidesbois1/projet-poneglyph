@@ -33,7 +33,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     getChatGptStatus.mockImplementation(async () => ({ available: false }));
-    contexts.worker = { workers: {}, modelStates: {}, loadModel: vi.fn(), runOcr: vi.fn() };
+    contexts.worker = { modelStates: {}, loadModel: vi.fn(), unloadModel: vi.fn(), runOcr: vi.fn() };
     contexts.tauri = {};
     contexts.aiConfig = {};
 });
@@ -151,38 +151,47 @@ describe('standardized model names', () => {
     });
 });
 
-describe('browser page model', () => {
+describe('browser models', () => {
     const bbox = [100, 200, 300, 400];
 
-    function setUpWorker(onRun) {
-        const worker = new EventTarget();
-        worker.postMessage = vi.fn();
-        const runOcr = vi.fn(async (_bitmap, requestId) => onRun?.(worker, requestId));
-        contexts.worker = { workers: { lighton3Webgpu: worker }, modelStates: { lighton3Webgpu: { status: 'ready' } }, loadModel: vi.fn(), runOcr };
+    function loadedModel(key, runOcr = vi.fn()) {
+        contexts.worker = { ...contexts.worker, modelStates: { [key]: { status: 'ready' } }, runOcr };
         vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
-        return { worker, runOcr };
+        return runOcr;
     }
 
     it('returns the page bubbles with the transcript untouched', async () => {
-        const { runOcr } = setUpWorker((worker, requestId) => queueMicrotask(() => worker.dispatchEvent(new MessageEvent('message', {
-            data: { status: 'complete', requestId, bubbles: [{ bbox, content: 'étonnant !' }] },
-        }))));
+        const runOcr = loadedModel('lighton3Webgpu', vi.fn(async () => ({ bubbles: [{ bbox, content: 'étonnant !' }] })));
         const { result } = await renderModels({ allowPageModels: true });
-        let bubbles;
-        await act(async () => { bubbles = await result.current.runPageModel(modelOf(result, 'lighton3Webgpu'), { naturalWidth: 10, naturalHeight: 10 }); });
-        expect(runOcr.mock.calls[0][2]).toBe('lighton3Webgpu');
+        const { signal } = new AbortController();
+        const bubbles = await result.current.runPageModel(modelOf(result, 'lighton3Webgpu'), { naturalWidth: 10, naturalHeight: 10 }, { signal });
+        expect(runOcr).toHaveBeenCalledWith('lighton3Webgpu', expect.anything(), { signal });
         expect(bubbles).toEqual([{ bbox, content: 'étonnant !' }]);
     });
 
-    it('cancels the worker request when aborted before completion', async () => {
-        const { worker, runOcr } = setUpWorker();
-        const { result } = await renderModels({ allowPageModels: true });
-        const controller = new AbortController();
-        const job = result.current.runPageModel(modelOf(result, 'lighton3Webgpu'), { naturalWidth: 10, naturalHeight: 10 }, { signal: controller.signal });
-        await waitFor(() => expect(runOcr).toHaveBeenCalled());
-        const requestId = runOcr.mock.calls[0][1];
-        controller.abort();
-        await expect(job).rejects.toMatchObject({ name: 'AbortError' });
-        expect(worker.postMessage).toHaveBeenCalledWith({ type: 'cancel', requestId });
+    it('frees a model when it is deselected and the others when the editor closes', async () => {
+        localStorage.setItem('selectedOcrModelKeys', JSON.stringify(['suryaWebgpu', 'falconWebgpu', 'indraBubble']));
+        const { result, unmount } = await renderModels();
+        act(() => result.current.prepareSelectedModels());
+        expect(contexts.worker.loadModel).toHaveBeenCalledTimes(3);
+        act(() => result.current.toggleOcrModel('suryaWebgpu'));
+        expect(contexts.worker.unloadModel.mock.calls).toEqual([['suryaWebgpu']]);
+        unmount();
+        expect(contexts.worker.unloadModel.mock.calls.flat().sort()).toEqual(['falconWebgpu', 'indraBubble', 'suryaWebgpu']);
+    });
+
+    it('cancels only the models still loading', async () => {
+        localStorage.setItem('selectedOcrModelKeys', JSON.stringify(['suryaWebgpu', 'indraBubble']));
+        contexts.worker = { ...contexts.worker, modelStates: { suryaWebgpu: { status: 'loading', progress: 12 }, indraBubble: { status: 'ready' } } };
+        const { result } = await renderModels();
+        act(() => result.current.cancelModelLoading());
+        expect(contexts.worker.unloadModel.mock.calls).toEqual([['suryaWebgpu']]);
+    });
+
+    it('falls back to the default model when a retired one was saved', async () => {
+        localStorage.setItem('selectedOcrModelKeys', JSON.stringify(['ppocrv6Line']));
+        const { result } = await renderModels();
+        expect(result.current.selectedOcrModelKeys).toEqual(['indraBubble']);
+        expect(keysOf(result)).not.toContain('ppocrv6Line');
     });
 });

@@ -1,3 +1,4 @@
+// @ts-check
 import registry from '@poneglyph/shared/model-registry.json';
 
 export const PUBLISHED_MODEL_BENCHMARKS = Object.entries(registry.models)

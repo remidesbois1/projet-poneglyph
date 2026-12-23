@@ -1,83 +1,82 @@
-import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { claimOcrResources } from '@/lib/ocrResourceOwnership';
+import { WorkerMock } from './workerMock.testUtils';
 import { WorkerProvider, useWorker } from './WorkerContext';
 
-function Controls() {
-    const { switchModel, loadModel, modelStates, runOcr } = useWorker();
-    return <><button onClick={() => { switchModel('falconWebgpu'); loadModel('falconWebgpu'); }}>Falcon</button>
-        <button onClick={() => { switchModel('suryaWebgpu'); loadModel('suryaWebgpu'); }}>Surya</button>
-        <button onClick={() => { switchModel('lighton3BubbleWebgpu'); loadModel('lighton3BubbleWebgpu'); }}>LightOn bulles</button>
-        <button onClick={() => { switchModel('lighton3Webgpu'); loadModel('lighton3Webgpu'); }}>LightOn page</button>
-        <button onClick={() => { switchModel('ppocrv6Line'); loadModel('ppocrv6Line'); }}>Paddle</button>
-        <button onClick={() => { runOcr('crop-f', 'f', 'falconWebgpu'); runOcr('crop-p', 'p', 'ppocrv6Line'); }}>Run both</button>
-        <span>{JSON.stringify(modelStates)}</span></>;
+let hook;
+const renderProvider = () => { hook = renderHook(() => useWorker(), { wrapper: WorkerProvider }).result; };
+async function load(key, { ready = true } = {}) {
+    await act(async () => { hook.current.loadModel(key); });
+    const worker = WorkerMock.instances.at(-1);
+    if (ready) await act(async () => worker.emit({ status: 'ready' }));
+    return worker;
 }
 
-describe('OCR worker switching', () => {
-    afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
-    it('loads distinct bubble and bbox workers and reuses each after switching', async () => {
-        const workers = [];
-        class MockWorker {
-            constructor(url) { this.url = String(url); workers.push(this); }
-            postMessage = vi.fn(); terminate = vi.fn();
-            addEventListener(type, listener) { if (type === 'message') this.listener = listener; }
-        }
-        vi.stubGlobal('Worker', MockWorker);
-        const view = render(<WorkerProvider><Controls /></WorkerProvider>);
-        fireEvent.click(screen.getByText('LightOn bulles'));
-        expect(workers[0].url).toContain('lighton3Bubble.worker.js');
-        act(() => workers[0].listener({ data: { status: 'ready' } }));
-        fireEvent.click(screen.getByText('LightOn page'));
-        expect(workers[1].url).toContain('lighton3.worker.js');
-        act(() => workers[1].listener({ data: { status: 'ready' } }));
-        fireEvent.click(screen.getByText('LightOn bulles'));
-        expect(workers).toHaveLength(2);
-        expect(workers[0].postMessage).toHaveBeenCalledOnce();
-        view.unmount();
-        expect(workers.every(w => w.terminate.mock.calls.length === 1)).toBe(true);
+describe('browser OCR models', () => {
+    beforeEach(() => { WorkerMock.reset(); vi.stubGlobal('Worker', WorkerMock); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('keeps several models ready, each with its own worker and its own requests', async () => {
+        renderProvider();
+        const bubble = await load('lighton3BubbleWebgpu');
+        const page = await load('lighton3Webgpu');
+        expect(bubble.url).toContain('lighton3Bubble.worker.js');
+        expect(page.url).toContain('lighton3.worker.js');
+        await act(async () => { hook.current.loadModel('lighton3BubbleWebgpu'); });
+        expect(WorkerMock.instances).toHaveLength(2);
+
+        const bubbleText = hook.current.runOcr('lighton3BubbleWebgpu', new Blob(['crop']));
+        const pageText = hook.current.runOcr('lighton3Webgpu', new Blob(['page']));
+        page.emit({ status: 'complete', requestId: page.runs()[0].requestId, text: 'page' });
+        bubble.emit({ status: 'complete', requestId: bubble.runs()[0].requestId, text: 'bulle' });
+        await expect(bubbleText).resolves.toMatchObject({ text: 'bulle' });
+        await expect(pageText).resolves.toMatchObject({ text: 'page' });
+
+        cleanup();
+        expect(WorkerMock.instances.every(worker => worker.isTerminated)).toBe(true);
     });
-    it('keeps both models ready and routes each request to its own worker', async () => {
-        localStorage.clear();
-        const workers = [];
-        class MockWorker {
-            constructor(url) { this.url = String(url); workers.push(this); }
-            postMessage = vi.fn();
-            terminate = vi.fn();
-            addEventListener(type, listener) { if (type === 'message') this.listener = listener; }
-        }
-        vi.stubGlobal('Worker', MockWorker);
-        const view = render(<WorkerProvider><Controls /></WorkerProvider>);
-        fireEvent.click(screen.getByText('Falcon'));
-        await waitFor(() => expect(workers).toHaveLength(1));
-        const falcon = workers[0];
-        expect(falcon.url).toContain('falcon.worker.js');
-        act(() => falcon.listener({ data: { status: 'ready', modelKey: 'falconWebgpu' } }));
-        fireEvent.click(screen.getByText('Paddle'));
-        const paddle = workers[1];
-        expect(paddle.url).toContain('ocr.worker.js');
-        expect(falcon.terminate).not.toHaveBeenCalled();
-        act(() => paddle.listener({ data: { status: 'download_progress', progress: 40 } }));
-        expect(screen.getByText(/"falconWebgpu":\{"status":"ready"/)).toBeTruthy();
-        act(() => paddle.listener({ data: { status: 'ready', modelKey: 'ppocrv6Line' } }));
-        fireEvent.click(screen.getByText('Falcon'));
-        expect(workers).toHaveLength(2);
-        expect(falcon.postMessage).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByText('Run both'));
-        expect(falcon.postMessage).toHaveBeenLastCalledWith({ type: 'run', imageBlob: 'crop-f', requestId: 'f' }, []);
-        expect(paddle.postMessage).toHaveBeenLastCalledWith({ type: 'run', imageBlob: 'crop-p', requestId: 'p' }, []);
-        expect(paddle.terminate).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByText('Surya'));
-        const surya = workers[2];
-        expect(surya.url).toContain('surya.worker.js');
-        act(() => surya.listener({ data: { status: 'ready', modelKey: 'suryaWebgpu' } }));
-        fireEvent.click(screen.getByText('Surya'));
-        expect(workers).toHaveLength(3);
-        expect(surya.postMessage).toHaveBeenCalledOnce();
-        expect(falcon.terminate).not.toHaveBeenCalled();
-        view.unmount();
-        expect(falcon.terminate).toHaveBeenCalledOnce();
-        expect(paddle.terminate).toHaveBeenCalledOnce();
-        expect(surya.terminate).toHaveBeenCalledOnce();
+
+    it('frees an unloaded model and rejects its readings', async () => {
+        renderProvider();
+        const worker = await load('suryaWebgpu');
+        const reading = hook.current.runOcr('suryaWebgpu', new Blob(['crop']));
+        reading.catch(() => {});
+        await act(async () => hook.current.unloadModel('suryaWebgpu'));
+        expect(worker.isTerminated).toBe(true);
+        await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+        expect(hook.current.modelStates.suryaWebgpu).toBeUndefined();
+    });
+
+    it('discards the worker of a lost GPU and starts a new one on the next load', async () => {
+        renderProvider();
+        const lost = await load('falconWebgpu');
+        await act(async () => lost.emit({ status: 'error', fatal: true, error: 'La carte graphique a cessé de répondre.' }));
+        expect(lost.isTerminated).toBe(true);
+        expect(hook.current.modelStates.falconWebgpu).toMatchObject({ status: 'error', error: 'La carte graphique a cessé de répondre.' });
+
+        const fresh = await load('falconWebgpu');
+        expect(fresh).not.toBe(lost);
+        expect(hook.current.modelStates.falconWebgpu.status).toBe('ready');
+    });
+
+    it('recreates a worker whose script never started', async () => {
+        renderProvider();
+        const broken = await load('indraBubble', { ready: false });
+        await act(async () => broken.fail('Script introuvable'));
+        expect(hook.current.modelStates.indraBubble).toMatchObject({ status: 'error', error: 'Script introuvable' });
+        await load('indraBubble');
+        expect(WorkerMock.instances).toHaveLength(2);
+        expect(hook.current.modelStates.indraBubble.status).toBe('ready');
+    });
+
+    it('refuses to load, with the reason, while a chapter batch owns the resources', async () => {
+        renderProvider();
+        const release = claimOcrResources('batch');
+        try {
+            await act(async () => { hook.current.loadModel('indraBubble'); });
+            expect(WorkerMock.instances).toHaveLength(0);
+            expect(hook.current.modelStates.indraBubble).toMatchObject({ status: 'error', error: expect.stringContaining('lot OCR') });
+        } finally { release(); }
     });
 });

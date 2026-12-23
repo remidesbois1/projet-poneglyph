@@ -5,36 +5,20 @@ import { Button } from '@/components/ui/button';
 import { outcomeLabel } from './labels';
 import s from './BatchFlow.module.css';
 
-export function useBatchImage(jobId,pageId,thumbnail=false) {
+export function useBatchImage(jobId,pageId) {
     const [image,setImage]=useState(null),[error,setError]=useState('');
     useEffect(()=>{
         const controller=new AbortController();let url;
         if(!pageId)return;
-        ocrBatchApi.image(jobId,pageId,controller.signal,thumbnail).then(blob=>{
+        ocrBatchApi.image(jobId,pageId,controller.signal).then(blob=>{
             if(controller.signal.aborted)return;
             url=URL.createObjectURL(blob);setImage({pageId,url});setError('');
         }).catch(e=>{if(!controller.signal.aborted)setError(e.message||'Image indisponible.');});
         return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
-    },[jobId,pageId,thumbnail]);
+    },[jobId,pageId]);
     return {url:image?.pageId===pageId?image.url:null,error};
 }
 
-function ContactPage({jobId,page,regions,onSelect}) {
-    const {url,error}=useBatchImage(jobId,page.excluded?null:page.id,true);
-    return <article className="rounded border p-2"><Button variant="outline" onClick={()=>onSelect(page.id)}>Page {page.number}</Button>
-        {url&&<PageOverlay page={page} regions={regions} url={url} onSelect={()=>onSelect(page.id)} order={page.coverage?.order}/>}
-        <p className="text-xs">{page.excluded?'Exclue':error||`${regions.length} zones · ${page.coverage?'couverture vérifiée':'couverture à vérifier'}`}</p></article>;
-}
-export function ChapterContactSheet({state,onSelect}) {
-    const [open,setOpen]=useState(false),[offset,setOffset]=useState(0);
-    const pages=[...state.pages].sort((a,b)=>a.number-b.number);
-    return <section className="space-y-2"><Button variant="outline" onClick={()=>setOpen(!open)}>{open?'Fermer':'Ouvrir'} la planche de contrôle du chapitre</Button>
-        {open&&<><div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">{pages.slice(offset,offset+6).map(page=><ContactPage key={page.id}
-            jobId={state.job.id} page={page} regions={state.regions.filter(r=>r.pageId===page.id&&!r.retired)} onSelect={onSelect}/>)}</div>
-            <div className="flex gap-2"><Button variant="outline" disabled={!offset} onClick={()=>setOffset(offset-6)}>Pages précédentes</Button>
-                <Button variant="outline" disabled={offset+6>=pages.length} onClick={()=>setOffset(offset+6)}>Pages suivantes</Button></div></>}
-    </section>;
-}
 export function PageOverlay({page,regions,activeId,url,onSelect,order}) {
     return <svg viewBox={`0 0 ${page.width} ${page.height}`} className="max-h-[70vh] w-full bg-white" role="img" aria-label={`Page ${page.number} avec ses zones de texte`}>
         <image href={url} width={page.width} height={page.height}/>
@@ -67,6 +51,7 @@ export default function BatchPageView({jobId,page,regions,region,onSelect,compac
     </div>;
 }
 
+const BOX_LABELS={x:'Gauche',y:'Haut',w:'Largeur',h:'Hauteur'};
 export function GeometryEditor({page,regions,active,command,disabled}) {
     const [replace,setReplace]=useState(active?[active.id]:[]);
     const [boxes,setBoxes]=useState([active?.geometry||{x:0,y:0,w:Math.min(100,page.width),h:Math.min(100,page.height)}]);
@@ -76,9 +61,9 @@ export function GeometryEditor({page,regions,active,command,disabled}) {
         <div className="max-h-40 overflow-auto">{regions.map((r,i)=><label key={r.id} className="mr-4 inline-flex gap-1">
             <input type="checkbox" checked={replace.includes(r.id)} disabled={Boolean(r.existingBubbleId)||disabled}
                 onChange={()=>setReplace(all=>all.includes(r.id)?all.filter(id=>id!==r.id):[...all,r.id])}/>Zone {i+1}{r.existingBubbleId?' (existante)':''}</label>)}</div>
-        {boxes.map((box,i)=><div key={i} className="my-2 flex flex-wrap gap-2">{['x','y','w','h'].map(key=><label key={key}>{key}
+        {boxes.map((box,i)=><div key={i} className="my-2 flex flex-wrap gap-2">{Object.entries(BOX_LABELS).map(([key,label])=><label key={key}>{label}
             <input className="ml-1 w-20 rounded border bg-background p-1" type="number" value={box[key]} min={key==='x'||key==='y'?0:1}
-                aria-label={`Rectangle ${i+1} ${key}`} onChange={e=>update(i,key,e.target.value)} disabled={disabled}/></label>)}
+                aria-label={`Rectangle ${i+1}, ${label.toLowerCase()}`} onChange={e=>update(i,key,e.target.value)} disabled={disabled}/></label>)}
             {boxes.length>1&&<Button variant="outline" size="sm" onClick={()=>setBoxes(all=>all.filter((_,j)=>j!==i))}>Retirer ce rectangle</Button>}</div>)}
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={disabled||boxes.length>=20} onClick={()=>setBoxes(all=>[...all,{...all[0]}])}>Ajouter un rectangle de sortie</Button>
             <Button disabled={disabled||!page.discovered} onClick={()=>command({type:'geometry',pageId:page.id,revision:page.revision,replaceIds:replace,geometries:boxes})}>Confirmer la nouvelle géométrie</Button></div>

@@ -1,17 +1,11 @@
 import * as ort from 'onnxruntime-web';
-import modelRegistry from '@poneglyph/shared/model-registry.json';
+import { browserModelFile } from '../lib/browserModels';
+import { downloadModel } from '../lib/modelDownload';
 
 ort.env.wasm.wasmPaths = new URL('/onnx/', self.location.origin).href;
 
-// ---------------------------------------------------------------------------
-// Model URLs
-// ---------------------------------------------------------------------------
-const READERNET_ARTIFACT = modelRegistry.models['readernet-reading-order'].artifact;
-const READERNET_MODEL_REVISION = READERNET_ARTIFACT.revision;
-const READERNET_MODEL_BASE = `https://huggingface.co/${READERNET_ARTIFACT.repository}/resolve/${READERNET_MODEL_REVISION}`;
-const BUBBLE_MODEL_PATH = `${READERNET_MODEL_BASE}/bubble_detector.onnx`;
-const PANEL_MODEL_PATH = `${READERNET_MODEL_BASE}/panel_detector.onnx`;
-const ORDERING_MODEL_PATH = `${READERNET_MODEL_BASE}/ordering.onnx`;
+const MODEL_FILES = ['bubble_detector.onnx', 'panel_detector.onnx', 'ordering.onnx']
+    .map(path => browserModelFile('readernet-reading-order', path));
 
 const BUBBLE_SCORE_THRESHOLD = 0.25;
 const BUBBLE_DUPLICATE_IOU_THRESHOLD = 0.9;
@@ -24,35 +18,24 @@ let orderingSession = null;
 const activeRequestIds = new Set();
 const cancelledRequestIds = new Set();
 
-// ---------------------------------------------------------------------------
-// Progress helper
-// ---------------------------------------------------------------------------
-async function fetchModel(url, onProgress) {
-    const response = await fetch(url);
-    if (!response.ok) {
-        throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`);
+async function loadModels() {
+    if (bubbleSession && panelSession && orderingSession) return;
+    const totalBytes = MODEL_FILES.reduce((sum, file) => sum + file.bytes, 0);
+    const sessions = [];
+    let loadedBytes = 0;
+    for (const { url, ...file } of MODEL_FILES) {
+        const model = await downloadModel(url, {
+            ...file,
+            onProgress: progress => self.postMessage({
+                status: 'download_progress',
+                progress: (loadedBytes + file.bytes * progress / 100) / totalBytes * 100,
+            }),
+        });
+        sessions.push(await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }));
+        loadedBytes += file.bytes;
     }
-    const contentLength = response.headers.get('content-length');
-    const total = contentLength ? parseInt(contentLength, 10) : 0;
-    let loaded = 0;
-    const chunks = [];
-    const reader = response.body.getReader();
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        loaded += value.byteLength;
-        if (total && onProgress) {
-            onProgress(loaded, total);
-        }
-    }
-    const arrayBuffer = new Uint8Array(loaded);
-    let offset = 0;
-    for (const chunk of chunks) {
-        arrayBuffer.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-    return arrayBuffer;
+    // The three models only work together: a partial load would silently lose the reading order.
+    [bubbleSession, panelSession, orderingSession] = sessions;
 }
 
 self.addEventListener('message', async (event) => {
@@ -65,99 +48,19 @@ self.addEventListener('message', async (event) => {
 
     if (type === 'init') {
         try {
-            if (
-                bubbleSession &&
-                panelSession &&
-                orderingSession
-            ) {
-                self.postMessage({ status: 'ready' });
-                return;
-            }
-
-            console.log("[Worker] Loading models...");
-
-            const models = [
-                { path: BUBBLE_MODEL_PATH, name: 'Bubble Detector' },
-                { path: PANEL_MODEL_PATH, name: 'Panel Detector' },
-                { path: ORDERING_MODEL_PATH, name: 'ReaderNet Ordering' }
-            ];
-
-            const sizes = await Promise.all(models.map(async (m) => {
-                try {
-                    const resp = await fetch(m.path, { method: 'HEAD' });
-                    return parseInt(resp.headers.get('content-length') || '0', 10);
-                } catch { return 0; }
-            }));
-
-            const totalSize = sizes.reduce((a, b) => a + b, 0);
-            let totalLoaded = 0;
-
-            const updateGlobalProgress = (loadedInFile) => {
-                if (totalSize > 0) {
-                    const loaded = totalLoaded + loadedInFile;
-                    const currentProgress = (loaded / totalSize) * 100;
-                    self.postMessage({
-                        status: 'download_progress',
-                        progress: currentProgress,
-                        loadedBytes: loaded,
-                        totalBytes: totalSize
-                    });
-                }
-            };
-
-            // 1. Bubble Detector
-            const buf1 = await fetchModel(BUBBLE_MODEL_PATH, updateGlobalProgress);
-            bubbleSession = await ort.InferenceSession.create(buf1, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-            totalLoaded += buf1.byteLength;
-            console.log("[Worker] Bubble detector loaded");
-
-            // 2. Panel Detector
-            const buf2 = await fetchModel(PANEL_MODEL_PATH, updateGlobalProgress);
-            panelSession = await ort.InferenceSession.create(buf2, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-            totalLoaded += buf2.byteLength;
-            console.log("[Worker] Panel detector loaded");
-
-            // 3. Fused panel + intra-panel bubble ordering
-            const buf3 = await fetchModel(ORDERING_MODEL_PATH, updateGlobalProgress);
-            orderingSession = await ort.InferenceSession.create(buf3, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-            totalLoaded += buf3.byteLength;
-            console.log("[Worker] ReaderNet ordering model loaded");
-
-            self.postMessage({ status: 'download_progress', progress: 100 });
+            await loadModels();
             self.postMessage({ status: 'ready' });
-        } catch (err) {
-            console.error("[Worker] Init Error:", err);
-            self.postMessage({ status: 'error', error: err.message });
+        } catch (error) {
+            self.postMessage({ status: 'error', error: error?.message || String(error) });
         }
+        return;
     }
 
-    if (type === 'run-positions-only' && imageBlob) {
-        if (!bubbleSession) return;
-        activeRequestIds.add(requestId);
-        let bitmap;
-        try {
-            bitmap = await createImageBitmap(imageBlob);
-            const { height: inputH, width: inputW } = getImageInputSize(bubbleSession, 800, 800);
-            const { inputTensor, scale, padX, padY } = preprocessBubble(bitmap, inputH, inputW);
-            const bubbleFeeds = { [bubbleSession.inputNames[0]]: inputTensor };
-            const bubbleResults = await bubbleSession.run(bubbleFeeds);
-            const bubbleOutput = bubbleResults[bubbleSession.outputNames[0]].data;
-            const boxes = simplifyPostProcess(bubbleOutput, scale, padX, padY);
-            if (cancelledRequestIds.has(requestId)) return;
-            self.postMessage({ status: 'complete', requestId, boxes });
-        } catch (err) {
-            if (cancelledRequestIds.has(requestId)) return;
-            console.error("[Worker] Positions-only run error:", err);
-            self.postMessage({ status: 'error', requestId, error: err.message });
-        } finally {
-            bitmap?.close();
-            activeRequestIds.delete(requestId);
-            cancelledRequestIds.delete(requestId);
+    if (type === 'run') {
+        if (!bubbleSession || !panelSession || !orderingSession) {
+            self.postMessage({ status: 'error', requestId, error: 'Le détecteur de bulles n’est pas chargé.' });
+            return;
         }
-    }
-
-    if (type === 'run' && imageBlob) {
-        if (!bubbleSession) return;
         activeRequestIds.add(requestId);
         let bitmap;
         try {
@@ -198,7 +101,7 @@ self.addEventListener('message', async (event) => {
             // 2. Detect panels
             const panels = await detectPanels(bitmap);
 
-            if (panels.length > 0 && orderingSession) {
+            if (panels.length > 0) {
                 // 3. Sort panels by reading order
                 sortedPanels = await rankPanels(panels, bitmap);
 
@@ -213,12 +116,10 @@ self.addEventListener('message', async (event) => {
                     bitmap
                 );
                 sortedBoxes = currentOrder.boxes;
-                console.log("[Worker] Reading order mode: readernet_panel_constrained");
                 readingOrderMode = 'readernet_panel_constrained';
             } else {
                 // Fallback when no panel could be detected on the page.
                 sortedBoxes = mangaOrderSort(boxes);
-                console.log("[Worker] Reading order mode: panel_less_fallback");
                 readingOrderMode = 'panel_less_fallback';
             }
 
@@ -434,8 +335,6 @@ function buildReadingOrderDebug({
 const PANEL_SCORE_THRESHOLD = 0.25;
 
 async function detectPanels(bitmap) {
-    if (!panelSession) return [];
-
     const { width, height } = bitmap;
     const { height: inH, width: inW } = getImageInputSize(panelSession, 1504, 1504);
 
@@ -578,7 +477,7 @@ function parseYoloPanelBox(raw, predIndex, numPreds, numFeatures, isRowMajor) {
 // Panel ordering
 // ---------------------------------------------------------------------------
 async function rankPanels(panels, bitmap) {
-    if (panels.length <= 1 || !orderingSession) return panels;
+    if (panels.length <= 1) return panels;
 
     const { width, height } = bitmap;
     return rankItemsByPairwiseModel(
@@ -751,7 +650,7 @@ async function runOrderingHead(head, featureRows) {
 }
 
 async function rankItemsByPairwiseModel(items, head, featureBuilder) {
-    if (items.length <= 1 || !orderingSession) return [...items];
+    if (items.length <= 1) return [...items];
 
     const pairs = [];
     const featureRows = [];
@@ -926,7 +825,7 @@ function fallbackContexts(ordered, bitmap, assignmentByBubble = new Map()) {
 }
 
 async function sortBubblesWithReadingOrderDetails(bubbles, panels, assignmentDetails, bitmap) {
-    if (!orderingSession || bubbles.length < 2) {
+    if (bubbles.length < 2) {
         const boxes = mangaOrderSort(bubbles);
         return {
             boxes,

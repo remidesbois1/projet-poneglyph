@@ -1,6 +1,8 @@
 import * as ort from 'onnxruntime-web';
 import { applyOcrTextRules } from '../lib/ocr-utils.js';
 import modelRegistry from '@poneglyph/shared/model-registry.json';
+import { browserModelFile, registryModelBase } from '../lib/browserModels';
+import { downloadModel, fetchModelJson } from '../lib/modelDownload';
 
 ort.env.wasm.wasmPaths = new URL('/onnx/', self.location.origin).href;
 ort.env.wasm.proxy = false;
@@ -12,7 +14,6 @@ if (ort.env.webgpu) {
     ort.env.webgpu.powerPreference = 'high-performance';
 }
 
-let currentModelId = null;
 let ppocrLineDetectorSession = null;
 let ppocrRecSession = null;
 let ppocrManifest = null;
@@ -23,11 +24,9 @@ let ppocrRecBuffer = null;
 let ppocrRunQueue = Promise.resolve();
 
 const PPOCR_MODEL_ARTIFACT = modelRegistry.models['ppocrv6-line'].artifact;
-const PPOCR_LINE_MODEL_BASE = `https://huggingface.co/${PPOCR_MODEL_ARTIFACT.repository}/resolve/${PPOCR_MODEL_ARTIFACT.revision}/onnx`;
-const PPOCR_LINE_DETECTOR_PATH = `${PPOCR_LINE_MODEL_BASE}/bubble_line_detector_yolo26n.onnx`;
-const PPOCR_REC_PATH = `${PPOCR_LINE_MODEL_BASE}/ppocrv6_bubble_line_rec.onnx`;
-const PPOCR_REC_WEBGPU_COMPAT_PATH = `${PPOCR_LINE_MODEL_BASE}/ppocrv6_bubble_line_rec_webgpu.onnx`;
-const PPOCR_MANIFEST_PATH = `${PPOCR_LINE_MODEL_BASE}/browser_manifest.json`;
+const PPOCR_MANIFEST_URL = `${registryModelBase('ppocrv6-line')}/onnx/browser_manifest.json`;
+const PPOCR_DETECTOR_FILE = browserModelFile('ppocrv6-line', 'onnx/bubble_line_detector_yolo26n.onnx');
+const PPOCR_REC_FILE = browserModelFile('ppocrv6-line', 'onnx/ppocrv6_bubble_line_rec_webgpu.onnx');
 const PPOCR_LINE_CONF = 0.10;
 const PPOCR_LINE_NMS_IOU = 0.75;
 const PPOCR_LINE_PAD = 2;
@@ -36,54 +35,6 @@ const PPOCR_LINE_FALLBACK_INPUT_SIZE = 1024;
 const PPOCR_SESSION_PROVIDER_CANDIDATES = self.navigator?.gpu
     ? [['webgpu', 'wasm'], ['wasm']]
     : [['wasm']];
-
-const MODELS = {
-    ppocrv6Line: {
-        id: `${PPOCR_MODEL_ARTIFACT.repository}@${PPOCR_MODEL_ARTIFACT.revision}#webgpu-compat`,
-        runtime: 'onnx',
-        paths: {
-            detector: PPOCR_LINE_DETECTOR_PATH,
-            rec: PPOCR_REC_WEBGPU_COMPAT_PATH,
-            manifest: PPOCR_MANIFEST_PATH,
-        },
-    },
-    ppocrv6LineOriginal: {
-        id: `${PPOCR_MODEL_ARTIFACT.repository}@${PPOCR_MODEL_ARTIFACT.revision}`,
-        runtime: 'onnx',
-        paths: {
-            detector: PPOCR_LINE_DETECTOR_PATH,
-            rec: PPOCR_REC_PATH,
-            manifest: PPOCR_MANIFEST_PATH,
-        },
-    },
-};
-
-async function fetchArrayBufferWithProgress(url, onProgress) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Telechargement impossible: ${url}`);
-
-    const total = Number(response.headers.get('content-length') || 0);
-    if (!response.body) return new Uint8Array(await response.arrayBuffer());
-
-    const reader = response.body.getReader();
-    const chunks = [];
-    let loaded = 0;
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        loaded += value.byteLength;
-        if (total && onProgress) onProgress(loaded, total);
-    }
-
-    const buffer = new Uint8Array(loaded);
-    let offset = 0;
-    for (const chunk of chunks) {
-        buffer.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-    return buffer;
-}
 
 function roundMs(value) {
     return Math.round(value * 10) / 10;
@@ -128,53 +79,22 @@ async function forcePpocrWasmSessions(reason) {
     await warmupPpocrLinePipeline();
 }
 
-async function loadPpocrLinePipeline(progressCallback, modelConfig = MODELS.ppocrv6Line) {
-    if (ppocrLineDetectorSession && ppocrRecSession && ppocrManifest && currentModelId === modelConfig.id) return;
+async function loadPpocrLinePipeline(onProgress) {
+    if (ppocrLineDetectorSession && ppocrRecSession && ppocrManifest) return;
 
-    await ppocrLineDetectorSession?.release?.();
-    await ppocrRecSession?.release?.();
-    ppocrLineDetectorSession = null;
-    ppocrRecSession = null;
-    ppocrManifest = null;
-    ppocrRuntimeProvider = null;
-    ppocrWarmupDone = false;
-    ppocrLineDetectorBuffer = null;
-    ppocrRecBuffer = null;
+    const manifest = await fetchModelJson(PPOCR_MANIFEST_URL);
 
-    const paths = modelConfig.paths || MODELS.ppocrv6Line.paths;
-    const manifestResponse = await fetch(paths.manifest);
-    if (!manifestResponse.ok) throw new Error("Manifest PP-OCRv6 introuvable.");
-    ppocrManifest = await manifestResponse.json();
-
-    const files = [
-        { url: paths.detector, name: 'YOLO lignes' },
-        { url: paths.rec, name: 'PP-OCRv6 recognition' },
-    ];
-
-    const sizes = await Promise.all(files.map(async (file) => {
-        try {
-            const response = await fetch(file.url, { method: 'HEAD' });
-            return Number(response.headers.get('content-length') || 0);
-        } catch {
-            return 0;
-        }
-    }));
-    const totalSize = sizes.reduce((sum, size) => sum + size, 0) || 90_000_000;
-    let loadedBefore = 0;
-
-    const detectorBuffer = await fetchArrayBufferWithProgress(files[0].url, (loaded) => {
-        progressCallback({ file: files[0].name, progress: ((loadedBefore + loaded) / totalSize) * 100 });
+    const totalBytes = PPOCR_DETECTOR_FILE.bytes + PPOCR_REC_FILE.bytes;
+    const download = ({ url, ...file }, name, loadedBytes) => downloadModel(url, {
+        ...file,
+        onProgress: progress => onProgress({ file: name, progress: (loadedBytes + file.bytes * progress / 100) / totalBytes * 100 }),
     });
-    ppocrLineDetectorBuffer = detectorBuffer;
-    const detectorSession = await createOrtSession(detectorBuffer, files[0].name);
+    ppocrLineDetectorBuffer = await download(PPOCR_DETECTOR_FILE, 'YOLO lignes', 0);
+    const detectorSession = await createOrtSession(ppocrLineDetectorBuffer, 'YOLO lignes');
+    ppocrRecBuffer = await download(PPOCR_REC_FILE, 'PP-OCRv6 recognition', PPOCR_DETECTOR_FILE.bytes);
+    const recSession = await createOrtSession(ppocrRecBuffer, 'PP-OCRv6 recognition');
+    ppocrManifest = manifest;
     ppocrLineDetectorSession = detectorSession.session;
-    loadedBefore += detectorBuffer.byteLength;
-
-    const recBuffer = await fetchArrayBufferWithProgress(files[1].url, (loaded) => {
-        progressCallback({ file: files[1].name, progress: ((loadedBefore + loaded) / totalSize) * 100 });
-    });
-    ppocrRecBuffer = recBuffer;
-    const recSession = await createOrtSession(recBuffer, files[1].name);
     ppocrRecSession = recSession.session;
     ppocrRuntimeProvider = detectorSession.provider === recSession.provider
         ? recSession.provider
@@ -495,55 +415,16 @@ async function handlePpocrRun({ imageBlob, imageBitmap, requestId, literal = fal
     }
 }
 
-self.addEventListener('message', async (event) => {
-    const { type, imageBlob, imageBitmap, modelKey } = event.data;
-
-    if (type === 'init') {
+self.addEventListener('message', async ({ data }) => {
+    if (data.type === 'init') {
         try {
-            const selectedKey = modelKey || 'ppocrv6Line';
-            const selectedModel = MODELS[selectedKey];
-
-            if (!selectedModel) {
-                self.postMessage({ status: 'error', error: `Modèle inconnu: ${selectedKey}` });
-                return;
-            }
-
-            if (selectedModel.runtime === 'onnx') {
-                const progressCallback = ({ file, progress }) => {
-                    self.postMessage({
-                        status: 'download_progress',
-                        file,
-                        progress: Math.min(Math.max(progress || 0, 0), 100),
-                    });
-                };
-                await loadPpocrLinePipeline(progressCallback, selectedModel);
-                currentModelId = selectedModel.id;
-                self.postMessage({ status: 'download_progress', file: '', progress: 100 });
-                self.postMessage({ status: 'ready', modelKey: selectedKey });
-                return;
-            }
-
+            await loadPpocrLinePipeline(info => self.postMessage({ status: 'download_progress', ...info }));
+            self.postMessage({ status: 'ready', modelKey: 'ppocrv6Line' });
         } catch (err) {
             console.error("[Worker Init Error]", err);
-            const errorMsg = err instanceof Error ? err.message : String(err);
-            self.postMessage({ status: 'error', error: `Initialisation impossible : ${errorMsg}` });
+            self.postMessage({ status: 'error', error: `Initialisation impossible : ${err instanceof Error ? err.message : String(err)}` });
         }
-    }
-
-    if (type === 'run' && (imageBitmap || imageBlob)) {
-        const { requestId } = event.data;
-        const activeKey = Object.keys(MODELS).find(k => MODELS[k].id === currentModelId) || 'ppocrv6Line';
-        const activeModel = MODELS[activeKey];
-
-        if (activeModel?.runtime === 'onnx') {
-            if (!ppocrLineDetectorSession || !ppocrRecSession || !ppocrManifest) {
-                self.postMessage({ status: 'error', error: 'ModÃ¨le PP-OCRv6 non chargÃ©.', requestId });
-                return;
-            }
-            ppocrRunQueue = ppocrRunQueue
-                .catch(() => undefined)
-                .then(() => handlePpocrRun({ imageBlob, imageBitmap, requestId, literal: event.data.literal === true }));
-            return;
-        }
+    } else if (data.type === 'run') {
+        ppocrRunQueue = ppocrRunQueue.then(() => handlePpocrRun({ ...data, literal: data.literal === true }));
     }
 });

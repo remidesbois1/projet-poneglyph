@@ -1,12 +1,12 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import { PreTrainedTokenizer } from '@huggingface/transformers';
 import { prepareImage, rotaryPositions } from './falconPreprocessing';
-import { downloadModel } from './modelDownload';
+import { browserModelBase } from './browserModels';
+import { downloadModel, fetchModelJson } from './modelDownload';
 import { FalconFusedDecoder } from './falconFusedDecoder';
 import falconDecodeWeights from './falconDecodeWeights.json';
 
-export const FALCON_MODEL_BASE = process.env.NEXT_PUBLIC_FALCON_MODEL_BASE ||
-    'https://huggingface.co/Remidesbois/poneglyph-falcon-ocr-bubble-fr/resolve/abd33103ab9fef627d89ef430e1ecb1c15fb7194/onnx';
+export const FALCON_MODEL_BASE = process.env.NEXT_PUBLIC_FALCON_MODEL_BASE || `${browserModelBase('falconWebgpu')}/onnx`;
 
 const FALCON_LARGEST_WEIGHT = 65536 * 768 * 2;
 export function canUseFalconFused(manifest, device) {
@@ -41,9 +41,8 @@ export class FalconWebGPU {
             if (local?.ok) modelBase = localBase;
         }
         const base = new URL(modelBase, self.location.origin).href.replace(/\/$/, '');
-        const getJson = async name => { const r = await fetch(`${base}/${name}`); if (!r.ok) throw new Error(`Fichier Falcon manquant : ${name}`); return r.json(); };
         const [manifest, tokenizer, tokenizerConfig] = await Promise.all([
-            getJson('browser_manifest.json'), getJson('tokenizer.json'), getJson('tokenizer_config.json')]);
+            ...['browser_manifest.json', 'tokenizer.json', 'tokenizer_config.json'].map(name => fetchModelJson(`${base}/${name}`))]);
         this.manifest = manifest;
         this.fusedFallback = null;
         this.options = { tokenBatch: 8, mode: 'auto', ...options };
@@ -61,8 +60,9 @@ export class FalconWebGPU {
             graphOptimizationLevel: 'all',
             extra: { session: { disable_cpu_ep_fallback: '1' } },
         });
+        const device = await ort.env.webgpu.device;
+        this.device = device;
         if (this.options.mode !== 'onnx') {
-            const device = await ort.env.webgpu.device;
             if (canUseFalconFused(manifest, device)) {
                 onProgress({ file: 'Préparation du décodeur Falcon accéléré', progress: 99 });
                 this.fused = new FalconFusedDecoder(device, this.options);
@@ -80,7 +80,7 @@ export class FalconWebGPU {
         onProgress({ file: 'Falcon prêt', progress: 100 });
     }
 
-    async recognize(imageInput, onToken = () => {}) {
+    async recognize(imageInput, onToken = () => {}, { signal } = {}) {
         if (!this.session) throw new Error('Falcon n’est pas chargé.');
         const start = performance.now();
         const bitmap = imageInput instanceof ImageBitmap ? imageInput : await createImageBitmap(imageInput);
@@ -90,17 +90,17 @@ export class FalconWebGPU {
         const { config, max_new_tokens: cap } = this.manifest;
         const prefix = prepared.ids.length;
         if (prefix + cap > config.max_seq_len) throw new Error('Cette image dépasse le contexte de Falcon.');
-        try { return await this.recognizePrepared(prepared, start, onToken, this.fused); }
+        try { return await this.recognizePrepared(prepared, start, onToken, this.fused, signal); }
         catch (error) {
             if (!(error instanceof FalconFusedFailure) || this.options.mode === 'fused' || this.fused?.deviceLost) throw error;
             this.fusedFallback = error.cause?.message || String(error.cause);
             this.fused?.dispose(); this.fused = null;
             onToken('');
-            return this.recognizePrepared(prepared, start, onToken, null);
+            return this.recognizePrepared(prepared, start, onToken, null, signal);
         }
     }
 
-    async recognizePrepared(prepared, start, onToken, fused) {
+    async recognizePrepared(prepared, start, onToken, fused, signal) {
         const { config, max_new_tokens: cap, stop_ids: stops } = this.manifest;
         const prefix = prepared.ids.length;
         let cache = new ort.Tensor('float16', new Uint16Array(0), [config.n_layers, 2, 1, 16, 0, 64]);
@@ -109,6 +109,7 @@ export class FalconWebGPU {
         const pendingTokens = [];
         try {
             for (let step = 0; step < cap; step++) {
+                signal?.throwIfAborted();
                 if (step > 0 && fused) {
                     try {
                         if (step === 1) {

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { getAdminHierarchy } from '@/lib/api';
+import { DETECTION_DOWNLOAD_LABEL, OCR_MODELS } from '@/lib/ocrModels';
 import s from './BatchFlow.module.css';
 
 const DEFAULT=['lighton3BubbleWebgpu','suryaWebgpu','falconWebgpu','ppocrv6Line','poneglyphLocal'];
@@ -10,6 +11,7 @@ export default function BatchConfiguration({catalog,disabled,onCreate,activity,o
     const [ignoreCase,setIgnoreCase]=useState(true);
     useEffect(()=>{let active=true; getAdminHierarchy().then(({data})=>{if(active)setChapters(data.flatMap(t=>t.chapitres.map(c=>({...c,label:`Chapitre ${c.numero}${c.titre?` — ${c.titre}`:''} · tome ${t.numero}`}))));})
         .catch(()=>{if(active)setError('Liste des chapitres indisponible.');});return()=>{active=false;};},[]);
+    const downloads=[`détecteur (${DETECTION_DOWNLOAD_LABEL})`,...[...keys,...discovery].filter(key=>OCR_MODELS[key]?.size).map(key=>`${OCR_MODELS[key].name} (${OCR_MODELS[key].size})`)].join(', ');
     const toggle=(key,list,set)=>set(list.includes(key)?list.filter(k=>k!==key):[...list,key]);
     return <section className={`${s.card} ${s.setup}`} aria-label="Nouvelle analyse">
         <h2 className={s.cardTitle}>Quel chapitre voulez-vous transcrire ?</h2>
@@ -26,7 +28,7 @@ export default function BatchConfiguration({catalog,disabled,onCreate,activity,o
         </button>
         {disabled&&activity&&<p role="status" className={s.note}>{activity}</p>}
         {onCancel&&<button className={s.quiet} onClick={onCancel}>Annuler le lancement</button>}
-        <p className={s.note}>Gardez l’application ouverte pendant l’analyse. Les modèles absents seront téléchargés (plusieurs Go). Les pages déjà soumises seront ignorées.</p>
+        <p className={s.note}>Gardez l’application ouverte pendant l’analyse. Les modèles absents seront téléchargés une seule fois : {downloads}. Les pages déjà soumises seront ignorées.</p>
         <details className={s.details}><summary>Options avancées</summary><div className={s.advancedBody}>
             <p className={s.muted}>Par défaut : cinq lectures comparées, accord requis de 4 sur 5, puis contrôle humain d’un échantillon. Un accord ne garantit pas que le texte est correct.</p>
             <fieldset disabled={disabled}><legend>Modèles de lecture</legend><div className={s.modelGrid}>

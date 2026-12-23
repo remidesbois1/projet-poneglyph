@@ -1,5 +1,6 @@
-const MODEL_REVISION = '1e6411cb32d924617c717c5ee0206ae32d8c928a';
-const MODEL_URL = `https://huggingface.co/Remidesbois/poneglyph-mobilenetv3-page-classifier/resolve/${MODEL_REVISION}/page_type_classifier.onnx`;
+import { browserModelFile } from '@/lib/browserModels';
+
+const { url: MODEL_URL } = browserModelFile('page-type-classifier', 'page_type_classifier.onnx');
 
 export const runtime = 'nodejs';
 

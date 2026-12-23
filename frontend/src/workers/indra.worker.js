@@ -1,8 +1,8 @@
 import * as ort from 'onnxruntime-web';
-import modelRegistry from '@poneglyph/shared/model-registry.json';
 import { applyOcrTextRules } from '../lib/ocr-utils.js';
 import { rgbaToGray, runIndraBubble } from '../lib/indraOcr.js';
-import { downloadModel } from '../lib/modelDownload.js';
+import { registryModelBase } from '../lib/browserModels.js';
+import { downloadModel, fetchModelJson } from '../lib/modelDownload.js';
 
 // Two small convolutional networks (0.4 + 5 MB) with a different input size per bubble:
 // WASM runs them in a few milliseconds, without WebGPU shader compilation per shape.
@@ -13,17 +13,14 @@ ort.env.wasm.numThreads = self.crossOriginIsolated
     ? Math.min(4, Math.max(1, self.navigator?.hardwareConcurrency || 1))
     : 1;
 
-const ARTIFACT = modelRegistry.models['indra-bubble'].artifact;
-const MODEL_BASE = `https://huggingface.co/${ARTIFACT.repository}/resolve/${ARTIFACT.revision}`;
+const MODEL_BASE = registryModelBase('indra-bubble');
 
 let model = null;
 let queue = Promise.resolve();
 
 async function load(onProgress) {
     if (model) return;
-    const response = await fetch(`${MODEL_BASE}/onnx/browser_manifest.json`);
-    if (!response.ok) throw new Error('Manifeste Indra OCR introuvable.');
-    const manifest = await response.json();
+    const manifest = await fetchModelJson(`${MODEL_BASE}/onnx/browser_manifest.json`);
     const sessions = {};
     for (const [key, label] of [['det', 'Indra détection'], ['rec', 'Indra reconnaissance']]) {
         const file = manifest.files[key];

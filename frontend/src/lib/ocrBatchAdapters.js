@@ -59,6 +59,7 @@ export function workerRequest(worker, payload, { signal, timeoutMs = 180000, onP
         const failure = event => finish(reject, Object.assign(new Error(event.message || 'Worker OCR interrompu.'), { code: 'worker_crash' }));
         const message = ({ data }) => {
             if (ready && data.status === 'download_progress') onProgress(data);
+            if (data.fatal) return finish(reject, Object.assign(new Error(data.error), { code: 'worker_crash' }));
             if (!ready && data.requestId !== payload.requestId) return;
             if (ready && data.status === 'ready') finish(resolve, data);
             else if (!ready && data.status === 'complete') finish(resolve, data);
