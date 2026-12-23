@@ -1,0 +1,38 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "poneglyph-desktop-development",
+  "description": "Same commands for the local site. Added at runtime by debug builds, absent from releases.",
+  "local": true,
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-get-desktop-info",
+    "allow-healthcheck-local-backend",
+    "allow-get-local-model-status",
+    "allow-load-local-model",
+    "allow-download-local-model",
+    "allow-unload-local-ocr-models",
+    "allow-run-local-ocr",
+    "allow-run-local-text-ocr",
+    "allow-run-local-surya-ocr",
+    "allow-switch-frontend-origin",
+    "allow-chatgpt-login",
+    "allow-get-chatgpt-auth-status",
+    "allow-chatgpt-logout",
+    "allow-run-chatgpt-page-ocr",
+    "allow-run-chatgpt-page-description",
+    "allow-get-local-text-model-status",
+    "allow-get-local-surya-model-status",
+    "allow-load-local-text-model",
+    "allow-load-local-surya-model",
+    "allow-download-local-text-model",
+    "allow-download-local-surya-model"
+  ],
+  "remote": {
+    "urls": [
+      "http://localhost:3000/**",
+      "http://127.0.0.1:3000/**"
+    ]
+  }
+}

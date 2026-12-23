@@ -1,0 +1,25 @@
+// Shared by build.rs (command manifest) and the tests (capability files).
+pub const COMMANDS: &[&str] = &[
+    "get_desktop_info",
+    "healthcheck_local_backend",
+    "get_local_model_status",
+    "load_local_model",
+    "download_local_model",
+    "unload_local_ocr_models",
+    "run_local_ocr",
+    "run_local_text_ocr",
+    "run_local_surya_ocr",
+    "switch_frontend_origin",
+    "chatgpt_login",
+    "get_chatgpt_auth_status",
+    "chatgpt_logout",
+    "run_chatgpt_page_ocr",
+    "run_chatgpt_page_description",
+    // Kept for one release: the web client deployed before 1.1.0 still calls them.
+    "get_local_text_model_status",
+    "get_local_surya_model_status",
+    "load_local_text_model",
+    "load_local_surya_model",
+    "download_local_text_model",
+    "download_local_surya_model",
+];

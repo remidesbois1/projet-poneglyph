@@ -1,42 +1,38 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "poneglyph-desktop",
-  "description": "Native OCR and ChatGPT commands exposed only to the Poneglyph desktop origins.",
-  "windows": ["main"],
+  "description": "Native OCR and ChatGPT commands, for the production site only.",
+  "local": false,
+  "windows": [
+    "main"
+  ],
   "permissions": [
-    "core:default",
+    "allow-get-desktop-info",
+    "allow-healthcheck-local-backend",
     "allow-get-local-model-status",
-    "allow-get-local-text-model-status",
-    "allow-get-local-surya-model-status",
-    "allow-get-local-surya-bbox-model-status",
     "allow-load-local-model",
-    "allow-load-local-text-model",
-    "allow-load-local-surya-model",
-    "allow-load-local-surya-bbox-model",
     "allow-download-local-model",
-    "allow-download-local-text-model",
-    "allow-download-local-surya-model",
-    "allow-download-local-surya-bbox-model",
+    "allow-unload-local-ocr-models",
     "allow-run-local-ocr",
     "allow-run-local-text-ocr",
-    "allow-unload-local-ocr-models",
     "allow-run-local-surya-ocr",
-    "allow-run-local-surya-bbox-ocr",
-    "allow-healthcheck-local-backend",
     "allow-switch-frontend-origin",
-    "allow-get-app-version",
     "allow-chatgpt-login",
     "allow-get-chatgpt-auth-status",
     "allow-chatgpt-logout",
     "allow-run-chatgpt-page-ocr",
-    "allow-run-chatgpt-page-description"
+    "allow-run-chatgpt-page-description",
+    "allow-get-local-text-model-status",
+    "allow-get-local-surya-model-status",
+    "allow-load-local-text-model",
+    "allow-load-local-surya-model",
+    "allow-download-local-text-model",
+    "allow-download-local-surya-model"
   ],
   "remote": {
     "urls": [
       "https://poneglyph.fr/**",
-      "https://www.poneglyph.fr/**",
-      "http://localhost:3000/**",
-      "http://127.0.0.1:3000/**"
+      "https://www.poneglyph.fr/**"
     ]
   }
 }

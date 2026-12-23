@@ -1,19 +1,17 @@
 <#
     Poneglyph Desktop - Build Script
     ================================
-    Builds a production Tauri desktop app (.exe installer).
-    The app loads https://poneglyph.fr with local OCR support.
+    Builds the Windows installer. The app loads https://poneglyph.fr and adds local OCR.
+    The version comes from frontend\src-tauri\Cargo.toml, the bundled files from the
+    explicit list in frontend\src-tauri\tauri.conf.json.
 
-    Prerequisites:
-    - Rust toolchain (https://rustup.rs)
-    - Node.js 22+
-    - Python 3.10+ with PyTorch (for local OCR backend)
-    - PyInstaller (optional, for standalone backend exe)
+    Prerequisites: Rust (https://rustup.rs), Node.js 22+.
+    -PyInstaller also needs a Python with desktop_backend\requirements.txt installed.
 
     Usage:
       .\build_desktop.ps1               # Full build
-      .\build_desktop.ps1 -SkipFrontend # Skip npm install
-      .\build_desktop.ps1 -PyInstaller  # Also build PyInstaller backend
+      .\build_desktop.ps1 -SkipFrontend # Keep the installed npm packages
+      .\build_desktop.ps1 -PyInstaller  # Embed Python and PyTorch in the installer
 #>
 
 param(
@@ -22,8 +20,18 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$PyInstallerVersion = "6.16.0"
 $RepoRoot = $PSScriptRoot
+$FrontendDir = Join-Path $RepoRoot "frontend"
+$TauriDir = Join-Path $FrontendDir "src-tauri"
+$BackendDir = Join-Path $RepoRoot "desktop_backend"
+$StandaloneDir = Join-Path $TauriDir "target\pyinstaller"
+$Version = [regex]::Match((Get-Content -Raw (Join-Path $TauriDir "Cargo.toml")), '(?m)^version = "([^"]+)"').Groups[1].Value
+$InstallerPath = Join-Path $TauriDir "target\release\bundle\nsis\Poneglyph_${Version}_x64-setup.exe"
+# The installer weighs about 3 MB. Anything larger means that weights or datasets slipped in.
+$MaxInstallerMB = if ($PyInstaller) { 1900 } else { 20 }
 
+# Returns only the exit code: the command's own output goes to the console.
 function Invoke-NativeAllowFailure {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
@@ -32,244 +40,157 @@ function Invoke-NativeAllowFailure {
 
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    & $FilePath @Arguments
+    & $FilePath @Arguments | Out-Host
     $exitCode = $LASTEXITCODE
     $ErrorActionPreference = $previousPreference
     return $exitCode
 }
 
-function Remove-GeneratedBackendPath {
-    param(
-        [Parameter(Mandatory = $true)][string]$TargetPath,
-        [Parameter(Mandatory = $true)][string]$BackendRoot
-    )
-
-    if (-not (Test-Path -LiteralPath $TargetPath)) {
-        return
-    }
-
-    $resolvedTarget = (Resolve-Path -LiteralPath $TargetPath).Path
-    $resolvedRoot = (Resolve-Path -LiteralPath $BackendRoot).Path
-    $rootPrefix = $resolvedRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
-    if (
-        $resolvedTarget.Equals($resolvedRoot, [System.StringComparison]::OrdinalIgnoreCase) -or
-        -not $resolvedTarget.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)
-    ) {
-        throw "Refusing to remove generated path outside desktop_backend: $resolvedTarget"
-    }
-
-    $targetItem = Get-Item -LiteralPath $resolvedTarget -Force
-    if ($targetItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-        Remove-Item -LiteralPath $resolvedTarget -Force
-    } else {
-        Remove-Item -LiteralPath $resolvedTarget -Recurse -Force
+function Invoke-Native {
+    $exitCode = Invoke-NativeAllowFailure @args
+    if ($exitCode -ne 0) {
+        throw "Command failed with exit code ${exitCode}: $args"
     }
 }
 
-function Remove-GeneratedPythonBytecode {
-    param(
-        [Parameter(Mandatory = $true)][string]$BackendRoot
-    )
+function Remove-Directory {
+    param([Parameter(Mandatory = $true)][string]$Path)
 
-    if (-not (Test-Path -LiteralPath $BackendRoot -PathType Container)) {
-        throw "desktop_backend directory not found: $BackendRoot"
-    }
-
-    $resolvedRoot = (Resolve-Path -LiteralPath $BackendRoot).Path
-    $bytecodeFiles = @(
-        Get-ChildItem -LiteralPath $resolvedRoot -Recurse -Force -File -Filter "*.pyc"
-    )
-    foreach ($bytecodeFile in $bytecodeFiles) {
-        Remove-GeneratedBackendPath -TargetPath $bytecodeFile.FullName -BackendRoot $resolvedRoot
-    }
-
-    $cacheDirectories = @(
-        Get-ChildItem -LiteralPath $resolvedRoot -Recurse -Force -Directory -Filter "__pycache__" |
-            Sort-Object { $_.FullName.Length } -Descending
-    )
-    foreach ($cacheDirectory in $cacheDirectories) {
-        Remove-GeneratedBackendPath -TargetPath $cacheDirectory.FullName -BackendRoot $resolvedRoot
+    if (Test-Path -LiteralPath $Path) {
+        Remove-Item -LiteralPath $Path -Recurse -Force
     }
 }
 
-Write-Host ""
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  Poneglyph Desktop - Build" -ForegroundColor Cyan
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host ""
+# Starts the standalone server exactly like the app does and waits for its first answer.
+function Test-StandaloneBackend {
+    param([Parameter(Mandatory = $true)][string]$Executable)
 
-# --- Check prerequisites ---
-Write-Host "[1/5] Checking prerequisites..." -ForegroundColor Yellow
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
 
-$cargoPath = Get-Command cargo -ErrorAction SilentlyContinue
-if (-not $cargoPath) {
-    $cargoPath = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
-    if (Test-Path $cargoPath) {
-        $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-        Write-Host "  Rust found at $cargoPath" -ForegroundColor Green
-    } else {
-        Write-Host "  ERROR: Rust not found. Install from https://rustup.rs" -ForegroundColor Red
-        exit 1
+    $log = Join-Path $StandaloneDir "smoke-test.log"
+    # An empty data folder: the test must not touch the models installed on this machine.
+    $dataDir = Join-Path $StandaloneDir "smoke-test-data"
+    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+    $previousAppData = $env:APPDATA
+    try {
+        $env:APPDATA = $dataDir
+        $process = Start-Process -FilePath $Executable -ArgumentList @("--port", $port) `
+            -WorkingDirectory (Split-Path $Executable) -PassThru -WindowStyle Hidden `
+            -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+    } finally {
+        $env:APPDATA = $previousAppData
     }
-} else {
-    Write-Host "  Rust: $($cargoPath.Source)" -ForegroundColor Green
-}
-
-$nodePath = Get-Command node -ErrorAction SilentlyContinue
-if (-not $nodePath) {
-    Write-Host "  ERROR: Node.js not found." -ForegroundColor Red
-    exit 1
-}
-Write-Host "  Node: $($nodePath.Source)" -ForegroundColor Green
-
-# --- Frontend dependencies ---
-if (-not $SkipFrontend) {
-    Write-Host ""
-    Write-Host "[2/5] Installing frontend dependencies..." -ForegroundColor Yellow
-    Push-Location (Join-Path $RepoRoot "frontend")
-    npm install
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  ERROR: npm install failed." -ForegroundColor Red
-        Pop-Location
-        exit 1
-    }
-    Pop-Location
-    Write-Host "  Done." -ForegroundColor Green
-} else {
-    Write-Host ""
-    Write-Host "[2/5] Skipping frontend dependencies." -ForegroundColor Gray
-}
-
-# --- PyInstaller backend (optional) ---
-if ($PyInstaller) {
-    Write-Host ""
-    Write-Host "[3/5] Building PyInstaller backend..." -ForegroundColor Yellow
-
-    $backendDir = Join-Path $RepoRoot "desktop_backend"
-    Push-Location $backendDir
-
-    Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDir "build") -BackendRoot $backendDir
-    Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDir "dist") -BackendRoot $backendDir
-    Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDir "local_ocr_server.spec") -BackendRoot $backendDir
-    Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDir "local_ocr_server.exe") -BackendRoot $backendDir
-    Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDir "local_ocr_server_bundle") -BackendRoot $backendDir
-
-    $pythonCmd = $env:PONEGLYPH_PYTHON
-    if (-not $pythonCmd) {
-        $pythonCmd = "python"
-    }
-
-    $pyinstallerExit = Invoke-NativeAllowFailure $pythonCmd -m PyInstaller --version
-    $pyinstallerReady = $true
-    if ($pyinstallerExit -ne 0) {
-        Write-Host "  Installing PyInstaller..." -ForegroundColor Gray
-        & $pythonCmd -m pip install pyinstaller
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "  WARNING: PyInstaller install failed. Falling back to Python interpreter." -ForegroundColor Yellow
-            $pyinstallerReady = $false
-        }
-    }
-
-    if ($pyinstallerReady) {
-        $pyInstallerArgs = @(
-            "--onedir",
-            "--clean",
-            "--name", "local_ocr_server",
-            "--hidden-import", "uvicorn.logging",
-            "--hidden-import", "uvicorn.loops",
-            "--hidden-import", "uvicorn.loops.auto",
-            "--hidden-import", "uvicorn.protocols",
-            "--hidden-import", "uvicorn.protocols.http",
-            "--hidden-import", "uvicorn.protocols.http.auto",
-            "--hidden-import", "uvicorn.protocols.websockets",
-            "--hidden-import", "uvicorn.protocols.websockets.auto",
-            "--hidden-import", "uvicorn.lifespan",
-            "--hidden-import", "uvicorn.lifespan.on",
-            "--hidden-import", "transformers",
-            "--hidden-import", "huggingface_hub",
-            "--collect-all", "transformers",
-            "--add-data", "model_registry.json;.",
-            "local_ocr_server.py"
-        )
-
-        Write-Host "  Building local_ocr_server.exe..." -ForegroundColor Gray
-        $pyInstallerBuildExit = Invoke-NativeAllowFailure $pythonCmd -m PyInstaller @pyInstallerArgs
-
-        if ($pyInstallerBuildExit -ne 0) {
-            Write-Host "  WARNING: PyInstaller build failed. Falling back to Python interpreter." -ForegroundColor Yellow
-        } else {
-            $bundlePath = Join-Path $backendDir "dist\local_ocr_server"
-            $bundleTarget = Join-Path $backendDir "local_ocr_server_bundle"
-            if (Test-Path $bundlePath) {
-                Remove-GeneratedBackendPath -TargetPath $bundleTarget -BackendRoot $backendDir
-                Copy-Item $bundlePath $bundleTarget -Recurse -Force
-                Write-Host "  PyInstaller onedir backend built: $bundleTarget" -ForegroundColor Green
+    try {
+        $deadline = (Get-Date).AddSeconds(120)
+        while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
+            try {
+                Invoke-RestMethod "http://127.0.0.1:$port/ready" -TimeoutSec 2 | Out-Null
+                return
+            } catch {
+                Start-Sleep -Milliseconds 500
             }
         }
+        Get-Content -LiteralPath $log -Tail 30 | Out-Host
+        throw "The standalone backend never became ready (full log: $log)."
+    } finally {
+        if (-not $process.HasExited) {
+            Stop-Process -Id $process.Id -Force
+        }
+    }
+}
+
+function Build-StandaloneBackend {
+    $python = if ($env:PONEGLYPH_PYTHON) { $env:PONEGLYPH_PYTHON } else { "python" }
+    Invoke-Native $python -m pip install "pyinstaller==$PyInstallerVersion"
+
+    Remove-Directory $StandaloneDir
+    New-Item -ItemType Directory -Force -Path $StandaloneDir | Out-Null
+
+    $pyInstallerArgs = @(
+        "--onedir",
+        "--clean",
+        "--noconfirm",
+        "--name", "local_ocr_server",
+        "--distpath", (Join-Path $StandaloneDir "dist"),
+        "--workpath", (Join-Path $StandaloneDir "build"),
+        "--specpath", $StandaloneDir,
+        "--hidden-import", "uvicorn.logging",
+        "--hidden-import", "uvicorn.loops.auto",
+        "--hidden-import", "uvicorn.protocols.http.auto",
+        "--hidden-import", "uvicorn.protocols.websockets.auto",
+        "--hidden-import", "uvicorn.lifespan.on",
+        "--hidden-import", "huggingface_hub",
+        "--collect-all", "transformers"
+    )
+    # Same data files as the Python version of the installer: registry, prompts...
+    $config = Get-Content -Raw -Encoding UTF8 (Join-Path $TauriDir "tauri.conf.json") | ConvertFrom-Json
+    foreach ($resource in $config.bundle.resources.PSObject.Properties) {
+        if ($resource.Value -like "desktop_backend/*" -and $resource.Name -notlike "*.py") {
+            $source = (Resolve-Path -LiteralPath (Join-Path $TauriDir $resource.Name)).Path
+            $pyInstallerArgs += @("--add-data", "$source;.")
+        }
+    }
+    $pyInstallerArgs += (Join-Path $BackendDir "local_ocr_server.py")
+    Invoke-Native $python -m PyInstaller @pyInstallerArgs
+
+    Test-StandaloneBackend (Join-Path $StandaloneDir "dist\local_ocr_server\local_ocr_server.exe")
+
+    $overlay = Join-Path $StandaloneDir "tauri.standalone.json"
+    $resources = @{ "target/pyinstaller/dist/local_ocr_server/" = "desktop_backend/local_ocr_server_bundle/" }
+    $json = @{ bundle = @{ resources = $resources } } | ConvertTo-Json -Depth 5
+    [System.IO.File]::WriteAllText($overlay, $json)
+    return $overlay
+}
+
+Write-Host "Poneglyph Desktop $Version - Build" -ForegroundColor Cyan
+
+Write-Host "[1/4] Checking prerequisites..." -ForegroundColor Yellow
+$cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $cargoBin "cargo.exe"))) {
+    $env:PATH = "$cargoBin;$env:PATH"
+}
+foreach ($tool in @("cargo", "node", "npm")) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        throw "$tool not found. Install Rust (https://rustup.rs) and Node.js 22+."
+    }
+}
+
+Push-Location $FrontendDir
+try {
+    if ($SkipFrontend) {
+        Write-Host "[2/4] Keeping the installed npm packages." -ForegroundColor Gray
+    } else {
+        Write-Host "[2/4] Installing npm packages..." -ForegroundColor Yellow
+        Invoke-Native npm ci
     }
 
+    $tauriArgs = @("run", "tauri", "build", "--", "--bundles", "nsis")
+    if ($PyInstaller) {
+        Write-Host "[3/4] Building the standalone Python backend..." -ForegroundColor Yellow
+        $tauriArgs += @("--config", (Build-StandaloneBackend))
+    } else {
+        Write-Host "[3/4] The installer will use the Python of the machine (-PyInstaller embeds one)." -ForegroundColor Gray
+    }
+
+    Write-Host "[4/4] Building the installer..." -ForegroundColor Yellow
+    # An installer left by an earlier build must not be mistaken for this one.
+    if (Test-Path -LiteralPath $InstallerPath) {
+        Remove-Item -LiteralPath $InstallerPath -Force
+    }
+    Invoke-Native npm @tauriArgs
+} finally {
     Pop-Location
-} else {
-    Write-Host ""
-    Write-Host "[3/5] Skipping PyInstaller (use -PyInstaller flag to build standalone backend)." -ForegroundColor Gray
 }
 
-$backendDirForCleanup = Join-Path $RepoRoot "desktop_backend"
-Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDirForCleanup "build") -BackendRoot $backendDirForCleanup
-Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDirForCleanup "dist") -BackendRoot $backendDirForCleanup
-Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDirForCleanup "local_ocr_server.spec") -BackendRoot $backendDirForCleanup
-Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDirForCleanup "local_ocr_server.exe") -BackendRoot $backendDirForCleanup
-if (-not $PyInstaller) {
-    Remove-GeneratedBackendPath -TargetPath (Join-Path $backendDirForCleanup "local_ocr_server_bundle") -BackendRoot $backendDirForCleanup
+if (-not (Test-Path -LiteralPath $InstallerPath)) {
+    throw "The build did not produce $InstallerPath."
 }
-Remove-GeneratedPythonBytecode -BackendRoot $backendDirForCleanup
-
-# --- Tauri build ---
-Write-Host ""
-Write-Host "[4/5] Building Tauri application..." -ForegroundColor Yellow
-
-Push-Location (Join-Path $RepoRoot "frontend")
-
-$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-npm run tauri build -- --bundles nsis
-
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  ERROR: Tauri build failed." -ForegroundColor Red
-    Pop-Location
-    exit 1
+$sizeMB = [math]::Round((Get-Item -LiteralPath $InstallerPath).Length / 1MB, 1)
+if ($sizeMB -gt $MaxInstallerMB) {
+    throw "The installer weighs $sizeMB MB (limit: $MaxInstallerMB MB). Check bundle.resources in tauri.conf.json."
 }
-
-Pop-Location
-Write-Host "  Build succeeded." -ForegroundColor Green
-
-# --- Output ---
-Write-Host ""
-Write-Host "[5/5] Build output:" -ForegroundColor Yellow
-
-$bundleDir = Join-Path $RepoRoot "frontend\src-tauri\target\release\bundle"
-$nsisDir = Join-Path $bundleDir "nsis"
-
-if (Test-Path $nsisDir) {
-    $installer = Get-ChildItem $nsisDir -Filter "*.exe" | Select-Object -First 1
-    if ($installer) {
-        $sizeMB = [math]::Round($installer.Length / 1MB, 1)
-        Write-Host ""
-        Write-Host "  Installer: $($installer.FullName)" -ForegroundColor Green
-        Write-Host "  Size: ${sizeMB} MB" -ForegroundColor Green
-        Write-Host ""
-        Write-Host "  Double-click the installer to install Poneglyph Desktop." -ForegroundColor Cyan
-    }
-} else {
-    $releaseExe = Join-Path $RepoRoot "frontend\src-tauri\target\release\Poneglyph.exe"
-    if (Test-Path $releaseExe) {
-        $sizeMB = [math]::Round((Get-Item $releaseExe).Length / 1MB, 1)
-        Write-Host "  Portable exe: $releaseExe" -ForegroundColor Green
-        Write-Host "  Size: ${sizeMB} MB" -ForegroundColor Green
-    }
-}
-
-Write-Host ""
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  Build complete!" -ForegroundColor Cyan
-Write-Host "========================================" -ForegroundColor Cyan
-Write-Host ""
+Write-Host "Installer: $InstallerPath" -ForegroundColor Green
+Write-Host "Size: $sizeMB MB" -ForegroundColor Green

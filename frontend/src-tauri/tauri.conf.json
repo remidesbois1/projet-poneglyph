@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Poneglyph",
-  "version": "1.0.1",
   "identifier": "fr.poneglyph.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -9,10 +8,11 @@
     "frontendDist": "./desktop-fallback"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Poneglyph",
         "width": 1280,
         "height": 860,
@@ -33,8 +33,18 @@
       "../public/ms-icon-310x310.ico"
     ],
     "resources": {
-      "../../desktop_backend/": "desktop_backend/",
-      "../../packages/shared/src/llm-prompts.json": "desktop_backend/llm-prompts.json"
+      "../../desktop_backend/local_ocr_server.py": "desktop_backend/local_ocr_server.py",
+      "../../desktop_backend/prompt_config.py": "desktop_backend/prompt_config.py",
+      "../../desktop_backend/pinned_dependencies.py": "desktop_backend/pinned_dependencies.py",
+      "../../desktop_backend/lighton_flash_kvcache.py": "desktop_backend/lighton_flash_kvcache.py",
+      "../../desktop_backend/lighton_gemv_kernels.py": "desktop_backend/lighton_gemv_kernels.py",
+      "../../desktop_backend/surya_hybrid_flash_kvcache.py": "desktop_backend/surya_hybrid_flash_kvcache.py",
+      "../../desktop_backend/surya_mlp_kernels.py": "desktop_backend/surya_mlp_kernels.py",
+      "../../desktop_backend/model_registry.json": "desktop_backend/model_registry.json",
+      "../../desktop_backend/requirements.txt": "desktop_backend/requirements.txt",
+      "../../packages/shared/src/llm-prompts.json": "desktop_backend/llm-prompts.json",
+      "../../LICENSE": "LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "targets": ["nsis"],
     "windows": {
