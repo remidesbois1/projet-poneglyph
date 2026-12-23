@@ -3,6 +3,7 @@ import React, { Suspense, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { getSafeNextPath } from '@/lib/safeNextPath';
 import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,7 +19,7 @@ function LoginContent() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const searchParams = useSearchParams();
-    const nextUrl = searchParams.get('next') || '/';
+    const nextUrl = getSafeNextPath(searchParams.get('next'));
 
     const handleLogin = async (event) => {
         event.preventDefault();
