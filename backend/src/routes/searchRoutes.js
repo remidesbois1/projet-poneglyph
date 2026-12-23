@@ -360,7 +360,7 @@ router.post('/ocr-match', validateRequest({ body: ocrSearchBodySchema, query: se
     } catch (error) {
         console.error("Erreur recherche OCR:", error);
                                         if (req.aborted || res.headersSent) return;
-        if (searchLog.ocr_budget_exceeded) {
+        if (error instanceof OcrSearchBudgetError || budget.timedOut()) {
             return res.status(504).json({
                 error: "La recherche OCR a dépassé son budget de calcul.",
                 code: 'OCR_SEARCH_BUDGET_EXCEEDED',
