@@ -16,7 +16,7 @@ function toSafeVoyageError(error, operation) {
     return safeError;
 }
 
-async function generateVoyageEmbedding(text, inputType = null) {
+async function generateVoyageEmbedding(text, inputType = null, { signal } = {}) {
     const apiKey = process.env.VOYAGE_API_KEY;
     if (!apiKey) {
         throw new Error('VOYAGE_API_KEY is not defined in environment variables.');
@@ -38,6 +38,7 @@ async function generateVoyageEmbedding(text, inputType = null) {
             payload,
             {
                 timeout: VOYAGE_TIMEOUT_MS,
+                signal,
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${apiKey}`
@@ -51,6 +52,7 @@ async function generateVoyageEmbedding(text, inputType = null) {
             throw new Error('No embedding returned from Voyage AI.');
         }
     } catch (error) {
+        if (signal?.aborted) throw signal.reason;
         logger.error('voyage_embedding_failed', {
             error_code: error?.code || error?.response?.status || error?.name || 'VOYAGE_EMBEDDING_FAILED',
         });
@@ -63,9 +65,10 @@ async function generateVoyageEmbedding(text, inputType = null) {
  * Reranks a list of documents using Voyage AI.
  * @param {string} query - The search query.
  * @param {Array<string>} documents - The list of document texts to rerank.
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<Array<{index: number, relevance_score: number}>>} - The reranked results.
  */
-async function rerankVoyage(query, documents) {
+async function rerankVoyage(query, documents, { signal } = {}) {
     const apiKey = process.env.VOYAGE_API_KEY;
     if (!apiKey) {
         throw new Error('VOYAGE_API_KEY is not defined in environment variables.');
@@ -84,6 +87,7 @@ async function rerankVoyage(query, documents) {
             payload,
             {
                 timeout: VOYAGE_TIMEOUT_MS,
+                signal,
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${apiKey}`
@@ -97,6 +101,7 @@ async function rerankVoyage(query, documents) {
             throw new Error('No reranking results returned from Voyage AI.');
         }
     } catch (error) {
+        if (signal?.aborted) throw signal.reason;
         logger.error('voyage_reranking_failed', {
             error_code: error?.code || error?.response?.status || error?.name || 'VOYAGE_RERANK_FAILED',
         });

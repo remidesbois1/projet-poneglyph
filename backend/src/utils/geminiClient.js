@@ -2,9 +2,12 @@ const axios = require('axios');
 const { readPageImage } = require('./pageStorage');
 const { logger } = require('./logger');
 
-const GEMINI_EMBED_MODEL = 'gemini-embedding-2-preview';
+// The preview id is deprecated and already routed here by Google. The vector space is the same.
+const GEMINI_EMBED_MODEL = 'gemini-embedding-2';
+const GEMINI_TEXT_TIMEOUT_MS = 10_000;
+const GEMINI_IMAGE_TIMEOUT_MS = 30_000;
 
-async function generateGeminiEmbedding(text, taskType = "RETRIEVAL_QUERY", imageUrl = null, { requireImage = false, fallbackApiKey = null, onFallback } = {}) {
+async function generateGeminiEmbedding(text, taskType = "RETRIEVAL_QUERY", imageUrl = null, { requireImage = false, fallbackApiKey = null, onFallback, signal } = {}) {
     const serverKey = process.env.GOOGLE_API_KEY?.trim();
     const userKey = typeof fallbackApiKey === 'string' ? fallbackApiKey.trim() : '';
     const credentials = [];
@@ -42,6 +45,8 @@ async function generateGeminiEmbedding(text, taskType = "RETRIEVAL_QUERY", image
     for (const { key, source } of credentials) {
         try {
             const response = await axios.post(url, payload, {
+                timeout: parts.some((part) => part.inlineData) ? GEMINI_IMAGE_TIMEOUT_MS : GEMINI_TEXT_TIMEOUT_MS,
+                signal,
                 headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
             });
             const embedding = response.data?.embedding?.values;
@@ -49,6 +54,7 @@ async function generateGeminiEmbedding(text, taskType = "RETRIEVAL_QUERY", image
             if (source === 'user') onFallback?.();
             return embedding;
         } catch (error) {
+            if (signal?.aborted) throw signal.reason;
             // Provider errors can contain request headers. Expose only status and key source.
             const status = error.response?.status;
             const errorDetails = error.response?.data?.error?.details;

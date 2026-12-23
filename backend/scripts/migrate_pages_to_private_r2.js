@@ -5,7 +5,6 @@ const {
   CopyObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
-  S3Client,
 } = require('@aws-sdk/client-s3');
 const inputLimits = require('@poneglyph/shared/input-limits.json');
 const { supabaseAdmin } = require('../src/config/supabaseClient');
@@ -13,6 +12,7 @@ const {
   createPageStorageRef,
   getPrivatePagesBucketName,
   parsePageStorageRef,
+  r2Client,
 } = require('../src/utils/pageStorage');
 
 const shouldApply = process.argv.includes('--apply');
@@ -24,16 +24,6 @@ const SOURCE_KEY_HASH_METADATA = 'page-migration-source-key-sha256';
 if (shouldDeleteSource && !shouldApply) {
   throw new Error('--delete-source requires --apply');
 }
-
-const client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_ENDPOINT,
-  forcePathStyle: true,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-  },
-});
 
 function encodeCopySource(bucket, key) {
   return `${bucket}/${key.split('/').map(encodeURIComponent).join('/')}`;
@@ -75,7 +65,7 @@ function hasMatchingMigrationMarker(targetHead, sourceBucket, key) {
 }
 
 async function migratePage(page, targetBucket, {
-  storageClient = client,
+  storageClient = r2Client,
   database = supabaseAdmin,
   apply = shouldApply,
   deleteSource = shouldDeleteSource,

@@ -17,6 +17,7 @@ class PageStorageError extends Error {
   }
 }
 
+// The only R2 client of the backend.
 const r2Client = new S3Client({
   region: 'auto',
   endpoint: process.env.R2_ENDPOINT,
@@ -465,5 +466,6 @@ module.exports = {
   normalizePageStorageKey,
   openPageImage,
   parsePageStorageRef,
+  r2Client,
   readPageImage,
 };

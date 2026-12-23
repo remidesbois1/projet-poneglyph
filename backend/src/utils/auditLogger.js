@@ -1,9 +1,8 @@
 const { supabaseAdmin } = require('../config/supabaseClient');
+const { logger } = require('./logger');
 
 const logBubbleHistory = async (bubbleId, userId, action, oldData, newData, comment = null) => {
     try {
-        // If running in a background job or bulk operation, we might want to await this.
-        // Making it async but not blocking the main thread if not needed.
         const { error } = await supabaseAdmin
             .from('bubble_history')
             .insert({
@@ -15,11 +14,10 @@ const logBubbleHistory = async (bubbleId, userId, action, oldData, newData, comm
                 comment
             });
 
-        if (error) {
-            console.error('Error logging bubble history:', error);
-        }
-    } catch (err) {
-        console.error('Unexpected error in logBubbleHistory:', err);
+        if (error) throw error;
+    } catch (error) {
+        // The mutation is already committed: a lost history line must not turn it into a failure.
+        logger.error('bubble_history_write_failed', { bubble_id: bubbleId, action, error_code: error?.code || error?.name });
     }
 };
 

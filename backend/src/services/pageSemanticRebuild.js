@@ -1,5 +1,6 @@
 const { ASTRA_DESCRIPTION_MODEL, DESCRIPTION_PROMPT_VERSION, parsePageDescription } = require('@poneglyph/shared/page-description');
-const { buildPageEmbeddingText } = require('../utils/pageEmbeddingText');
+const { EMBEDDING_TEXT_VERSION, buildPageEmbeddingText } = require('../utils/pageEmbeddingText');
+const { EMBEDDING_PROVIDERS, isValidEmbedding, updateWithTextVersion } = require('./pageEmbeddings');
 
 class SemanticRebuildError extends Error {
   constructor(code, message, statusCode = 500) {
@@ -9,11 +10,9 @@ class SemanticRebuildError extends Error {
   }
 }
 
-function validateEmbedding(embedding, dimension, provider) {
-  if (!Array.isArray(embedding) || embedding.length !== dimension
-    || !embedding.every((value) => typeof value === 'number' && Number.isFinite(value))
-    || !embedding.some((value) => value !== 0)) {
-    throw new SemanticRebuildError('INVALID_EMBEDDING', `Embedding ${provider} invalide (${dimension} valeurs attendues).`, 502);
+function validateEmbedding(embedding, { dimension, label }) {
+  if (!isValidEmbedding(embedding, dimension)) {
+    throw new SemanticRebuildError('INVALID_EMBEDDING', `Embedding ${label} invalide (${dimension} valeurs attendues).`, 502);
   }
   return embedding;
 }
@@ -34,9 +33,8 @@ async function rebuildPageSemanticData({ db, idPage, mangaSlug, description, gen
   if (!page) throw new SemanticRebuildError('PAGE_NOT_FOUND', 'Page introuvable dans ce manga.', 404);
   if (!page.url_image) throw new SemanticRebuildError('ORIGINAL_IMAGE_MISSING', 'Image originale manquante.', 422);
 
-  const bulles = [...(page.bulles || [])].sort((left, right) => (left.order ?? Infinity) - (right.order ?? Infinity));
-  const text = buildPageEmbeddingText({ description: validated, bulles });
-  const voyage = validateEmbedding(await generateVoyageEmbedding(text, 'document'), 1024, 'Voyage');
+  const text = buildPageEmbeddingText({ description: validated, bulles: page.bulles });
+  const voyage = validateEmbedding(await generateVoyageEmbedding(text, 'document'), EMBEDDING_PROVIDERS.voyage);
   // url_image is a private storage reference; the Gemini helper reads it through readPageImage.
   let usedUserGeminiKey = false;
   const geminiOptions = { requireImage: true };
@@ -44,7 +42,7 @@ async function rebuildPageSemanticData({ db, idPage, mangaSlug, description, gen
     geminiOptions.fallbackApiKey = userGeminiApiKey;
     geminiOptions.onFallback = () => { usedUserGeminiKey = true; };
   }
-  const gemini = validateEmbedding(await generateGeminiEmbedding(text, 'RETRIEVAL_DOCUMENT', page.url_image, geminiOptions), 3072, 'Gemini');
+  const gemini = validateEmbedding(await generateGeminiEmbedding(text, 'RETRIEVAL_DOCUMENT', page.url_image, geminiOptions), EMBEDDING_PROVIDERS.gemini);
 
   const provenance = {
     description_model: ASTRA_DESCRIPTION_MODEL,
@@ -52,14 +50,16 @@ async function rebuildPageSemanticData({ db, idPage, mangaSlug, description, gen
     description_generated_at: now().toISOString(),
   };
   // One PostgreSQL UPDATE publishes the description, all vectors and the completion marker together.
-  const { data: saved, error: saveError } = await db.from('pages').update({
+  const { data: saved, error: saveError } = await updateWithTextVersion({
     description: validated,
     embedding_voyage: voyage,
     embedding_gemini: gemini,
     // An old F2LLM vector describes the previous description and must not stay searchable.
     embedding_f2llm: null,
+    embedding_text_version: EMBEDDING_TEXT_VERSION,
     ...provenance,
-  }).eq('id', idPage).eq('url_image', page.url_image).select('id').maybeSingle();
+  }, (values) => db.from('pages').update(values)
+    .eq('id', idPage).eq('url_image', page.url_image).select('id').maybeSingle());
   if (saveError) throw saveError;
   if (!saved) throw new SemanticRebuildError('PAGE_CHANGED', 'La page a changé pendant le traitement. Reprenez cette page.', 409);
   return { success: true, id_page: saved.id, ...provenance, ...(usedUserGeminiKey ? { gemini_key_source: 'user' } : {}) };

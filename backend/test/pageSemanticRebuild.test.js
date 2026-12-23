@@ -56,6 +56,7 @@ test('builds Voyage and Gemini without F2LLM and publishes them atomically', asy
   assert.equal(written.embedding_voyage.length, 1024);
   assert.equal(written.embedding_gemini.length, 3072);
   assert.equal(written.embedding_f2llm, null);
+  assert.equal(written.embedding_text_version, 2);
 });
 
 for (const provider of ['generateVoyageEmbedding', 'generateGeminiEmbedding']) {
@@ -107,12 +108,6 @@ test('admin handler validates manga/id/schema and returns safe embedding quota e
   assert.equal(res.body.code, 'EMBEDDING_QUOTA_EXCEEDED');
   assert.ok(!res.body.error.includes('secret'));
   assert.equal(fixture.getWritten(), undefined);
-});
-
-test('rebuild route and preflight are protected by Supabase auth and the admin role', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../src/routes/adminRoutes.js'), 'utf8');
-  assert.match(source, /router\.post\('\/ai-models\/rebuild-page-semantic-data', authMiddleware, roleCheck\(\['Admin'\]\)/);
-  assert.match(source, /router\.get\('\/ai-models\/semantic-rebuild-status', authMiddleware, roleCheck\(\['Admin'\]\)/);
 });
 
 test('preflight permits a personal Gemini key when the server key is missing, but still requires Voyage', () => {

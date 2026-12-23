@@ -12,13 +12,9 @@ function getModelDir() {
   return path.resolve(process.env.F2LLM_MODEL_PATH || DEFAULT_MODEL_DIR);
 }
 
-function ensureModelDir(modelDir) {
-  const onnxPath = path.join(modelDir, 'onnx', 'model.onnx');
-  if (!fs.existsSync(onnxPath)) {
-    throw new Error(
-      `F2LLM ONNX model not found at ${onnxPath}. Run backend/scripts/export_f2llm_onnx.py first or set F2LLM_MODEL_PATH.`
-    );
-  }
+// The model is optional: the Docker image does not ship it (see F2LLM_MODEL_PATH).
+function isF2llmInstalled() {
+  return fs.existsSync(path.join(getModelDir(), 'onnx', 'model.onnx'));
 }
 
 async function loadF2llm() {
@@ -26,7 +22,13 @@ async function loadF2llm() {
 
   loadPromise = (async () => {
     const modelDir = getModelDir();
-    ensureModelDir(modelDir);
+    if (!isF2llmInstalled()) {
+      const error = new Error(
+        `F2LLM ONNX model not found in ${modelDir}. Run backend/scripts/export_f2llm_onnx.py first or set F2LLM_MODEL_PATH.`
+      );
+      error.code = 'F2LLM_NOT_INSTALLED';
+      throw error;
+    }
 
     const { AutoModel, AutoTokenizer, env } = await import('@huggingface/transformers');
     env.allowLocalModels = true;
@@ -44,6 +46,8 @@ async function loadF2llm() {
 
     return { tokenizer, model, modelDir };
   })();
+  // A failed load must not stay cached until the next restart.
+  loadPromise.catch(() => { loadPromise = null; });
 
   return loadPromise;
 }
@@ -122,7 +126,6 @@ async function generateF2llmEmbedding(text, inputType = 'document') {
 }
 
 module.exports = {
-  EXPECTED_DIM,
   generateF2llmEmbedding,
-  embedBatch,
+  isF2llmInstalled,
 };
