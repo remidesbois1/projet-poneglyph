@@ -5,6 +5,16 @@ const VOYAGE_API_URL_EMBED = 'https://api.voyageai.com/v1/embeddings';
 const VOYAGE_API_URL_RERANK = 'https://api.voyageai.com/v1/rerank';
 const VOYAGE_MODEL_EMBED = 'voyage-4-large';
 const VOYAGE_MODEL_RERANK = 'rerank-2.5';
+const VOYAGE_TIMEOUT_MS = 10_000;
+
+// Axios errors carry the Authorization header and the user's query: never let them reach a log.
+function toSafeVoyageError(error, operation) {
+    const status = error?.response?.status;
+    const safeError = new Error(`Voyage ${operation} failed${status ? ` with status ${status}` : ''}.`);
+    safeError.code = error?.code || 'VOYAGE_REQUEST_FAILED';
+    if (status) safeError.response = { status };
+    return safeError;
+}
 
 async function generateVoyageEmbedding(text, inputType = null) {
     const apiKey = process.env.VOYAGE_API_KEY;
@@ -27,6 +37,7 @@ async function generateVoyageEmbedding(text, inputType = null) {
             VOYAGE_API_URL_EMBED,
             payload,
             {
+                timeout: VOYAGE_TIMEOUT_MS,
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${apiKey}`
@@ -43,7 +54,7 @@ async function generateVoyageEmbedding(text, inputType = null) {
         logger.error('voyage_embedding_failed', {
             error_code: error?.code || error?.response?.status || error?.name || 'VOYAGE_EMBEDDING_FAILED',
         });
-        throw error;
+        throw toSafeVoyageError(error, 'embedding');
     }
 }
 
@@ -72,6 +83,7 @@ async function rerankVoyage(query, documents) {
             VOYAGE_API_URL_RERANK,
             payload,
             {
+                timeout: VOYAGE_TIMEOUT_MS,
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${apiKey}`
@@ -88,7 +100,7 @@ async function rerankVoyage(query, documents) {
         logger.error('voyage_reranking_failed', {
             error_code: error?.code || error?.response?.status || error?.name || 'VOYAGE_RERANK_FAILED',
         });
-        throw error;
+        throw toSafeVoyageError(error, 'reranking');
     }
 }
 

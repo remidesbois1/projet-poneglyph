@@ -28,7 +28,7 @@ if (process.env.ALLOWED_ORIGINS) {
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 
 const rateLimit = require('express-rate-limit');
-const { supabase } = require('./config/supabaseClient');
+const { createLoginClient } = require('./config/supabaseClient');
 
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -100,7 +100,7 @@ app.post('/api/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Email et mot de passe requis.' });
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await createLoginClient().auth.signInWithPassword({ email, password });
     if (error) return res.status(401).json({ error: error.message });
     res.json({ session: data.session });
   } catch {
