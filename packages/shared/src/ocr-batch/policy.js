@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 // Equality is literal NFC plus collapse of Unicode whitespace to one ASCII space.
@@ -15,7 +16,7 @@ function sortObject(value) {
   return value;
 }
 function invariant(condition, code, message = code) {
-  if (!condition) { const error = new Error(message); error.code = code; throw error; }
+  if (!condition) throw Object.assign(new Error(message), { code });
 }
 function votersOf(config) {
   const selected = [...config.voters].sort((a, b) => a.executionKey.localeCompare(b.executionKey));

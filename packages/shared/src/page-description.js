@@ -1,3 +1,4 @@
+// @ts-check
 const ASTRA_DESCRIPTION_MODEL = 'gpt-6-astra';
 const DESCRIPTION_PROMPT_VERSION = 2;
 const ASTRA_REASONING_EFFORT = 'high';

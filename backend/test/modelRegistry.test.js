@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
@@ -27,12 +28,45 @@ test('published model metrics carry complete pinned provenance', () => {
     }
 });
 
-test('generated README, model-card fragments and release notes match the registry', () => {
-    const result = spawnSync(process.execPath, ['scripts/render-model-registry.mjs', '--check'], {
-        cwd: rootDir,
-        encoding: 'utf8',
-    });
+function runGenerator(...args) {
+    return spawnSync(process.execPath, ['scripts/render-model-registry.mjs', ...args], { cwd: rootDir, encoding: 'utf8' });
+}
+
+test('generated README, notices, model-card fragments and release notes match the registry', () => {
+    const result = runGenerator('--check');
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});
+
+test('the registry check rejects a fragment without a model and a metric without its source', (t) => {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'model-registry-'));
+    t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
+    const registryFile = 'packages/shared/src/model-registry.json';
+    for (const entry of ['README.md', 'THIRD_PARTY_NOTICES.md', 'documentation/generated', registryFile]) {
+        fs.cpSync(path.join(rootDir, entry), path.join(copy, entry), { recursive: true });
+    }
+
+    const orphan = path.join(copy, 'documentation/generated/hugging-face/withdrawn-model.md');
+    fs.writeFileSync(orphan, '# Withdrawn\n');
+    const withOrphan = runGenerator('--check', '--root', copy);
+    assert.equal(withOrphan.status, 1);
+    assert.match(withOrphan.stderr, /withdrawn-model\.md/);
+    assert.equal(runGenerator('--root', copy).status, 0);
+    assert.equal(fs.existsSync(orphan), false);
+
+    const incomplete = structuredClone(registry);
+    delete incomplete.models['lighton-bubble'].benchmark.metrics.cer.source_path;
+    fs.writeFileSync(path.join(copy, registryFile), JSON.stringify(incomplete));
+    const withoutSource = runGenerator('--check', '--root', copy);
+    assert.notEqual(withoutSource.status, 0);
+    assert.match(withoutSource.stderr, /lighton-bubble\.cer: missing source_path/);
+});
+
+test('the desktop manifest pins the revisions of the shared registry', () => {
+    const desktop = JSON.parse(fs.readFileSync(path.join(rootDir, 'desktop_backend', 'model_registry.json'), 'utf8'));
+    const known = Object.values(registry.models).map(({ artifact }) => `${artifact.repository}@${artifact.revision}`);
+    for (const [id, model] of Object.entries(desktop.models)) {
+        assert.ok(known.includes(`${model.repo_id}@${model.revision}`), `${id}: ${model.repo_id}@${model.revision}`);
+    }
 });
 
 test('frontend marketing surfaces do not contain legacy CER claims', () => {

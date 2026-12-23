@@ -10,6 +10,7 @@
     "./input-limits.json": "./src/input-limits.json",
     "./llm-prompts": "./src/llm-prompts.json",
     "./llm-prompts.json": "./src/llm-prompts.json",
+    "./prompt-template": "./src/prompt-template.js",
     "./model-registry": "./src/model-registry.json",
     "./model-registry.json": "./src/model-registry.json",
     "./ocr-batch": "./src/ocr-batch/index.js",

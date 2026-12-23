@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-05",
+  "updated_at": "2026-12-23",
   "provenance_policy": "Published values must come from a pinned artifact and carry the dataset, split, date, hardware, model revision and evaluation protocol.",
   "models": {
     "lighton3-bubble": {
@@ -11,20 +11,48 @@
         "revision": "dd066c12c4dcc990d71ebc78136e9c7c21c36522",
         "url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr3-bubble-fr"
       },
+      "status": "alternative",
+      "license": "Apache-2.0",
+      "base_model": "lightonai/LightOnOCR-3-0.8B",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph frozen Surya single-bubble crops",
         "split": "test held out by page, previously evaluated for Surya and native LightOnOCR-3",
         "date": "2026-10-13",
         "sample_count": 1612,
+        "sample_unit": "bubbles",
+        "sample_count_source": {
+          "path": "/metrics/sample_count"
+        },
         "hardware": "NVIDIA GeForce RTX 5090 32 GB / Chromium WebGPU (Blackwell)",
         "protocol": "Real app worker, ONNX Runtime Web 1.27.0 and fused WGSL decoder, mixed FP16/FP32, no quantization or CPU EP fallback. Image-only empty prompt, thinking disabled, greedy 256 tokens, 65536–1048576 pixels; native Torchvision uint8 antialiased bicubic resize reproduced in JavaScript. Whitespace collapsed; visible quotes, case, accents and punctuation preserved. Native BF16 CER 0.387984%; browser CER 0.393746% (205 vs 202 character errors), 1600/1612 literal outputs identical, no empty/truncated outputs. Conversion fidelity on the already inspected frozen test, not a new independent benchmark.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr3-bubble-fr/blob/dd066c12c4dcc990d71ebc78136e9c7c21c36522/onnx/webgpu_metrics.json",
         "primary_metric": "cer",
         "metrics": {
-          "cer": { "label": "CER WebGPU", "value": 0.003937461585740627, "unit": "ratio", "lower_is_better": true, "display_precision": 3 },
-          "wer": { "label": "WER WebGPU", "value": 0.01409561360275998, "unit": "ratio", "lower_is_better": true, "display_precision": 3 },
-          "exact_match": { "label": "Exact match WebGPU", "value": 0.9224565756823822, "unit": "ratio", "lower_is_better": false, "display_precision": 2 }
+          "cer": {
+            "label": "CER WebGPU",
+            "value": 0.003937461585740627,
+            "unit": "ratio",
+            "lower_is_better": true,
+            "display_precision": 3,
+            "source_path": "/metrics/cer"
+          },
+          "wer": {
+            "label": "WER WebGPU",
+            "value": 0.01409561360275998,
+            "unit": "ratio",
+            "lower_is_better": true,
+            "display_precision": 3,
+            "source_path": "/metrics/wer"
+          },
+          "exact_match": {
+            "label": "Exact match WebGPU",
+            "value": 0.9224565756823822,
+            "unit": "ratio",
+            "lower_is_better": false,
+            "display_precision": 2,
+            "source_path": "/metrics/exact_match"
+          }
         }
       },
       "batch": {
@@ -60,12 +88,19 @@
         "revision": "fea60b5793979c05b483dd53e6536b920db6a17a",
         "url": "https://huggingface.co/Remidesbois/poneglyph-indra-ocr-bubble-fr"
       },
+      "status": "default",
+      "license": "OpenRAIL-M (modified, Datalab)",
+      "base_model": "datalab-to/indra-ocr",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated reference bubble crops, same 1,221-bubble test as PP-OCRv6 Bubble Line",
         "split": "historical test held out by page, previously evaluated and inspected",
         "date": "2026-11-05",
         "sample_count": 1221,
+        "sample_unit": "bubbles",
+        "sample_count_source": {
+          "path": "/splits/test"
+        },
         "hardware": "CPU, onnxruntime-node 1.24.3 running the browser implementation (frontend/src/lib/indraOcr.js)",
         "protocol": "Fine-tuned Indra OCR v1.1.0 det.onnx (YOLO line pseudo-labels) and rec.onnx; bubble crop at 0.75x for line detection, Indra tall line windows side by side, one greedy CTC pass, then the same train-derived lexicon/spacing/case rules as PP-OCRv6. NFKC, straight apostrophes, expanded ellipses and collapsed whitespace; case and punctuation retained. Settings chosen on validation only. Python reference 0.690% CER (1219/1221 identical raw texts); PP-OCRv6 production pipeline 0.902% on the same crops (paired page bootstrap difference -0.21 points, 95% CI -0.41 to -0.005). Not a full-page or blind benchmark.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-indra-ocr-bubble-fr/blob/fea60b5793979c05b483dd53e6536b920db6a17a/metrics/evaluation_20261105.json",
@@ -76,14 +111,16 @@
             "value": 0.0069264500697628064,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/browser_implementation_test/result/final/cer"
           },
           "exact_match": {
             "label": "Exact match",
             "value": 0.8853398853398854,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/browser_implementation_test/result/final/exact"
           }
         }
       }
@@ -96,12 +133,31 @@
         "revision": "a6dddec384c76a1ac3c2125f92403e775a3929d7",
         "url": "https://huggingface.co/Remidesbois/poneglyph-ppocrv6-small-line-rec-fr"
       },
+      "status": "alternative",
+      "license": "Apache-2.0 (recognizer) and AGPL-3.0 (Ultralytics YOLO26n line detector)",
+      "base_model": "PaddlePaddle PP-OCRv6 small rec, Ultralytics YOLO26n",
+      "browser": {
+        "files": {
+          "onnx/bubble_line_detector_yolo26n.onnx": {
+            "bytes": 10066944,
+            "sha256": "b8a7d12cbb65ce4028cd1b49fabf01b14a0ca3f28ff9509387524f648f183505"
+          },
+          "onnx/ppocrv6_bubble_line_rec_webgpu.onnx": {
+            "bytes": 76570513,
+            "sha256": "1cd98cf3a6fe77567f097bb01a1f719a3b6487e54ad973579cb9ede5c371e613"
+          }
+        }
+      },
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated reference bubble crops reconstructed from production-detected text lines",
         "split": "historical test held out by page, previously evaluated and inspected",
         "date": "2026-11-03",
         "sample_count": 1221,
+        "sample_unit": "bubbles",
+        "sample_count_source": {
+          "path": "/dataset/splits/test/bubbles"
+        },
         "hardware": "NVIDIA GeForce RTX 4090 24 GB, native PyTorch 2.8.0 CUDA FP32",
         "protocol": "Reference bubble crops; production YOLO line detection at 0.10, horizontal stitching, 48 px height with gray padding and dynamic width 960-3200, BGR normalization, PP-OCRv6 CTC, frozen train-derived lexicon/spacing/case rules. NFKC, straight apostrophes, expanded ellipses and collapsed whitespace; case and punctuation retained. Native corpus results; Chrome WebGPU validated separately on 100 validation crops. Not a full-page or blind benchmark.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-ppocrv6-small-line-rec-fr/blob/a6dddec384c76a1ac3c2125f92403e775a3929d7/metrics/retraining_20261103.json",
@@ -112,14 +168,16 @@
             "value": 0.009044249551524816,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/recognition_gt_crops/test/candidate/final/cer"
           },
           "exact_match": {
             "label": "Exact match",
             "value": 0.8501228501228502,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/recognition_gt_crops/test/candidate/final/exact"
           }
         }
       },
@@ -153,37 +211,47 @@
         "revision": "3d5181ce138e7d92132a741f1e54c3a9e602e129",
         "url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-bubble-fr"
       },
+      "status": "alternative",
+      "license": "Apache-2.0",
+      "base_model": "lightonai/LightOnOCR-2-1B-base",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated single-bubble crops",
         "split": "test held-out by page",
-        "date": "2026-07-01",
+        "date": "2026-07-31",
         "sample_count": 1128,
-        "hardware": "NVIDIA H100",
-        "protocol": "Strict full-generation transcription with the published prompt; whitespace-normalized CER and WER, exact match, blank-rate and multiline-rate over every held-out sample.",
+        "sample_unit": "bubbles",
+        "sample_count_source": {
+          "path": "/metrics/sample_count"
+        },
+        "hardware": "Not recorded in the pinned artifact",
+        "protocol": "Strict full-generation transcription with the published prompt, 700 px longest edge, greedy 128 tokens; whitespace-normalized CER and WER, exact match, blank-rate and multiline-rate over every held-out sample. Date is the publication date of the pinned revision. Against the previous release on the same 1,128 crops, the paired page bootstrap CER difference is not statistically significant (95% CI -0.099 to +0.056 points).",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-bubble-fr/blob/3d5181ce138e7d92132a741f1e54c3a9e602e129/benchmark_test.json",
         "primary_metric": "cer",
         "metrics": {
           "cer": {
             "label": "CER",
-            "value": 0.0042395336512983575,
+            "value": 0.0032852903772785077,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/metrics/cer"
           },
           "wer": {
             "label": "WER",
-            "value": 0.014048008728859793,
+            "value": 0.01200054547933997,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/metrics/wer"
           },
           "exact_match": {
             "label": "Exact match",
-            "value": 0.925531914893617,
+            "value": 0.9299645390070922,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/exact_match"
           }
         }
       },
@@ -217,12 +285,19 @@
         "revision": "24a589633c9c4b57663bfc019b132f11b45f9eb8",
         "url": "https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr"
       },
+      "status": "alternative",
+      "license": "OpenRAIL-M (Datalab)",
+      "base_model": "datalab-to/surya-ocr-2",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated single-bubble crops",
         "split": "test held-out by page",
         "date": "2026-10-30",
         "sample_count": 1691,
+        "sample_unit": "bubbles",
+        "sample_count_source": {
+          "path": "/metrics/sample_count"
+        },
         "hardware": "NVIDIA RTX 5090 32 GB",
         "protocol": "Exhaustive generative evaluation with a 256-token budget, collapsed whitespace and explicit blank, hallucination and token-limit accounting.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr/blob/24a589633c9c4b57663bfc019b132f11b45f9eb8/benchmark_test.json",
@@ -233,28 +308,32 @@
             "value": 0.0046471632178860895,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/metrics/cer"
           },
           "wer": {
             "label": "WER",
             "value": 0.018226230740323188,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/metrics/wer"
           },
           "exact_match": {
             "label": "Exact match",
             "value": 0.911886457717327,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/exact_match"
           },
           "token_limit_rate": {
             "label": "Token limit",
             "value": 0,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/token_limit_rate"
           }
         }
       },
@@ -289,12 +368,19 @@
         "revision": "671cfe63672286ccfe629079a8d57f7ed967f3d5",
         "url": "https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-page-fr"
       },
+      "status": "alternative",
+      "license": "OpenRAIL-M (Datalab)",
+      "base_model": "datalab-to/surya-ocr-2",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated full pages with text-zone bounding boxes",
         "split": "test held-out by page",
         "date": "2026-09-09",
         "sample_count": 166,
+        "sample_unit": "pages",
+        "sample_count_source": {
+          "path": "/metrics/num_samples"
+        },
         "hardware": "NVIDIA GeForce RTX 5090 32 GB",
         "protocol": "Full-page multimodal generation of one exact text zone per line as Texte exact [x1,y1,x2,y2], with normalized integer coordinates in [0,1000]; OCR text and bbox localization scored jointly on the held-out page split.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-page-fr/blob/671cfe63672286ccfe629079a8d57f7ed967f3d5/benchmark_surya_bbox.json",
@@ -305,56 +391,64 @@
             "value": 0.014913336067362025,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/cer"
           },
           "wer": {
             "label": "WER",
             "value": 0.034437368696966904,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/wer"
           },
           "mean_iou": {
             "label": "Mean IoU",
             "value": 0.9235958050705657,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/mean_iou"
           },
           "detection_rate": {
             "label": "Detection rate",
             "value": 0.983766885724717,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/avg_detection_rate"
           },
           "f1_iou_0_5": {
             "label": "F1@IoU 0.5",
             "value": 0.9835554521815923,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/f1@0_5"
           },
           "f1_iou_0_75": {
             "label": "F1@IoU 0.75",
             "value": 0.9666642702779894,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/f1@0_75"
           },
           "combined_score": {
             "label": "Combined score",
             "value": 0.9721971508141177,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/metrics/combined_score"
           },
           "avg_inference_time": {
             "label": "Avg inference",
             "value": 2.750354363030105,
             "unit": "seconds",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/avg_inference_time"
           }
         }
       }
@@ -367,12 +461,19 @@
         "revision": "fb35b7f4f99b282d5c2867d5cf23e66df0d03925",
         "url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-page-fr"
       },
+      "status": "alternative",
+      "license": "Apache-2.0",
+      "base_model": "lightonai/LightOnOCR-2-1B-bbox-base",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated full pages with text-zone bounding boxes",
         "split": "test held-out by page",
         "date": "2026-09-09",
         "sample_count": 221,
+        "sample_unit": "pages",
+        "sample_count_source": {
+          "path": "/evaluation/num_pages"
+        },
         "hardware": "NVIDIA GeForce RTX 5090 32 GB",
         "protocol": "Full-page image-only LightOnOCR generation of one exact text zone per line as Texte exact [x1,y1,x2,y2], with normalized integer coordinates in [0,1000]. Publication metrics use full-page CER, one-to-one global IoU assignment including unmatched GT zones at IoU 0, and micro-aggregated detection metrics over the complete held-out test split.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-page-fr/blob/fb35b7f4f99b282d5c2867d5cf23e66df0d03925/benchmark_lighton_bbox_corrected.json",
@@ -383,63 +484,72 @@
             "value": 0.05607105651205911,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/page_cer_macro"
           },
           "mean_iou": {
             "label": "Global mean IoU",
             "value": 0.6500118610743683,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/global_mean_iou"
           },
           "f1_iou_0_3": {
             "label": "F1@IoU 0.3",
             "value": 0.912895631702851,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/f1_iou_0_3_micro"
           },
           "f1_iou_0_5": {
             "label": "F1@IoU 0.5",
             "value": 0.7962333246141773,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/f1_iou_0_5_micro"
           },
           "f1_iou_0_75": {
             "label": "F1@IoU 0.75",
             "value": 0.41747318859534405,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/f1_iou_0_75_micro"
           },
           "exact_bubble_text": {
             "label": "Exact bubble text",
             "value": 0.90625,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/exact_bubble_text_rate"
           },
           "bubble_text_cer": {
             "label": "Bubble-text CER",
             "value": 0.011547344110854504,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/corrected_metrics/bubble_text_cer_character_weighted"
           },
           "combined_score": {
             "label": "Corrected combined score",
             "value": 0.8257147803276366,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 3
+            "display_precision": 3,
+            "source_path": "/corrected_metrics/corrected_combined_score"
           },
           "avg_inference_time": {
             "label": "Avg inference",
             "value": 6.180832616904977,
             "unit": "seconds",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/evaluation/avg_inference_time_seconds_per_page"
           }
         }
       }
@@ -449,18 +559,26 @@
       "task": "panel-detection",
       "artifact": {
         "repository": "Remidesbois/poneglyph-readernet",
-        "revision": "d97d4cd2903a7ebe49276a5269c4f3b7df608be7",
+        "revision": "0f3cc90737d90d8c3810b7397c923a2fc7be24e9",
         "url": "https://huggingface.co/Remidesbois/poneglyph-readernet"
       },
+      "status": "default",
+      "license": "AGPL-3.0",
+      "base_model": "Ultralytics YOLO11n-seg",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph weighted polygon panel dataset",
-        "split": "validation held out by page",
+        "split": "validation held out by page, also used to select the checkpoint; no independent test",
         "date": "2026-08-21",
-        "sample_count": 257,
+        "sample_count": 51,
+        "sample_unit": "pages",
+        "sample_count_source": {
+          "url": "https://huggingface.co/Remidesbois/poneglyph-readernet/blob/0f3cc90737d90d8c3810b7397c923a2fc7be24e9/metrics/panel_order_metrics.json",
+          "path": "/validation/pages"
+        },
         "hardware": "NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb",
-        "protocol": "Ultralytics YOLO11n-seg validation at 1504 px with box and mask metrics over polygon panel annotations.",
-        "source_url": "https://huggingface.co/Remidesbois/poneglyph-readernet/blob/d97d4cd2903a7ebe49276a5269c4f3b7df608be7/metrics/panel_detector_metrics.json",
+        "protocol": "Ultralytics YOLO11n-seg validation at 1504 px with box metrics over polygon panel annotations. 257 annotated pages in total: 206 for training, 51 for validation. The validation pages are consecutive pages of the same series.",
+        "source_url": "https://huggingface.co/Remidesbois/poneglyph-readernet/blob/0f3cc90737d90d8c3810b7397c923a2fc7be24e9/metrics/panel_detector_metrics.json",
         "primary_metric": "map50",
         "metrics": {
           "map50": {
@@ -468,14 +586,16 @@
             "value": 0.994368670886076,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/validation/results_dict/metrics~1mAP50(B)"
           },
           "map50_95": {
             "label": "mAP50-95",
             "value": 0.983932290739107,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/validation/results_dict/metrics~1mAP50-95(B)"
           }
         }
       }
@@ -488,12 +608,35 @@
         "revision": "0f3cc90737d90d8c3810b7397c923a2fc7be24e9",
         "url": "https://huggingface.co/Remidesbois/poneglyph-readernet"
       },
+      "status": "default",
+      "license": "AGPL-3.0",
+      "base_model": "Ultralytics YOLO26n and YOLO11n-seg, project ordering network",
+      "browser": {
+        "files": {
+          "bubble_detector.onnx": {
+            "bytes": 9898957,
+            "sha256": "fa28ece56ba9e5ccf4361fbb4d2533e088906b0a0d1cd187c02422ba7d6f5688"
+          },
+          "panel_detector.onnx": {
+            "bytes": 12457857,
+            "sha256": "67a9b0128a49cf8c1c0a7e1907e0e943fdedcaedf0877894b0fb87d9283c597f"
+          },
+          "ordering.onnx": {
+            "bytes": 280470,
+            "sha256": "e5c92135ccdbcb7cb678ec05388be03348d8b2eff7f7d24b9ef7644e2a23df94"
+          }
+        }
+      },
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph polygon panels with bubbles from the shared YOLO26n detector",
-        "split": "validation held out by page",
+        "split": "validation held out by page (51 pages), also used to select the ordering model; no independent test",
         "date": "2026-08-27",
         "sample_count": 138,
+        "sample_unit": "panels",
+        "sample_count_source": {
+          "path": "/candidates/1/combined_assignment_and_order/eligible_panels"
+        },
         "hardware": "CPU offline ONNX scoring",
         "protocol": "Shared bubble detections and annotated panels; pairwise Borda ranking independently inside each panel, with no global bubble sorter. Historical ordering benchmark inherited unchanged. Active detector weights retained; confidence calibrated to 0.25 on 2026-11-03. Fresh detector/text results are separate in metrics/retraining_20261103.json.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-readernet/blob/0f3cc90737d90d8c3810b7397c923a2fc7be24e9/metrics/shared_detector_comparison.json",
@@ -504,21 +647,24 @@
             "value": 0.9565217391304348,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/candidates/1/combined_assignment_and_order/exact_panel_accuracy"
           },
           "bubble_position_accuracy": {
             "label": "Bubble position accuracy",
             "value": 0.9661971830985916,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/candidates/1/combined_assignment_and_order/position_accuracy"
           },
           "assignment_accuracy": {
             "label": "Bubble assignment accuracy",
-            "value": 1.0,
+            "value": 1,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/candidates/1/assignment/accuracy"
           }
         }
       },
@@ -554,6 +700,9 @@
         "revision": "provider-managed",
         "url": "https://ai.google.dev/gemini-api/docs/models"
       },
+      "status": "alternative",
+      "license": "Provider terms",
+      "base_model": "google/gemini-3.1-flash-lite",
       "benchmark": {
         "status": "not_published",
         "reason": "No comparable Poneglyph held-out benchmark has been published for this provider-managed model."
@@ -567,12 +716,19 @@
         "revision": "41570a243115f8ed723c8fc8b761a5aa7735aa03",
         "url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr"
       },
+      "status": "alternative",
+      "license": "Apache-2.0",
+      "base_model": "lightonai/LightOnOCR-3-0.8B",
       "benchmark": {
         "status": "published",
         "dataset": "Poneglyph validated full pages with text-zone bounding boxes",
         "split": "frozen test, previously evaluated and inspected",
         "date": "2026-10-12",
         "sample_count": 189,
+        "sample_unit": "pages",
+        "sample_count_source": {
+          "path": "/metrics/num_samples"
+        },
         "hardware": "NVIDIA GeForce RTX 5090 32 GB",
         "protocol": "Native Transformers 5.14.1 BF16 CUDA, grounding prompt, thinking disabled, greedy 1280 tokens, long edge <=2048 px; NFC and normalized whitespace with case and punctuation preserved; one-to-one spatial assignment at IoU >= 0.1, missed/extra zones penalized. Native results, not ONNX/WebGPU results.",
         "source_url": "https://huggingface.co/Remidesbois/poneglyph-lightonocr3-page-fr/blob/41570a243115f8ed723c8fc8b761a5aa7735aa03/benchmark_native.json",
@@ -583,35 +739,40 @@
             "value": 0.010664923421740755,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/cer"
           },
           "wer": {
             "label": "Native WER",
             "value": 0.02224131347842688,
             "unit": "ratio",
             "lower_is_better": true,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/wer"
           },
           "exact_bubble_text": {
             "label": "Exact bubble text",
             "value": 0.9021871202916161,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/exact_bubble_text_rate"
           },
           "page_text_exact": {
             "label": "Exact page text",
             "value": 0.4021164021164021,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/page_text_exact"
           },
           "f1_iou_0_5": {
             "label": "F1@IoU 0.5",
             "value": 0.9875190258751902,
             "unit": "ratio",
             "lower_is_better": false,
-            "display_precision": 2
+            "display_precision": 2,
+            "source_path": "/metrics/f1@0_5"
           }
         }
       },
@@ -648,9 +809,12 @@
         "revision": "24a589633c9c4b57663bfc019b132f11b45f9eb8",
         "url": "https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr"
       },
+      "status": "alternative",
+      "license": "OpenRAIL-M (Datalab)",
+      "base_model": "datalab-to/surya-ocr-2",
       "benchmark": {
         "status": "not_published",
-        "reason": "No independent calibration of this batch ensemble."
+        "reason": "Browser conversion of the surya-bubble checkpoint; see that entry for the native benchmark. No independent browser benchmark on an unseen test."
       },
       "batch": {
         "recognizerId": "surya-bubble-oct2026-20261030",
@@ -685,9 +849,12 @@
         "revision": "abd33103ab9fef627d89ef430e1ecb1c15fb7194",
         "url": "https://huggingface.co/Remidesbois/poneglyph-falcon-ocr-bubble-fr"
       },
+      "status": "experimental",
+      "license": "Apache-2.0",
+      "base_model": "tiiuae/Falcon-OCR",
       "benchmark": {
         "status": "not_published",
-        "reason": "No independent calibration of this batch ensemble."
+        "reason": "The served weights were retrained on the whole corpus, test pages included, so no independent score describes them. The 0.526% CER in the model card belongs to the separate evaluated/ checkpoint."
       },
       "batch": {
         "recognizerId": "falcon-bubble",
@@ -712,6 +879,129 @@
         ],
         "sourceCheckpoint": "668a4c177d81dddf3b79f9e5303688211300fd6d8db2d8b13875bf504c992148",
         "architecture": "FalconOCRForCausalLM"
+      }
+    },
+    "readernet-bubble-detector": {
+      "display_name": "ReaderNet Bubble Detector",
+      "task": "bubble-detection",
+      "artifact": {
+        "repository": "Remidesbois/poneglyph-readernet",
+        "revision": "0f3cc90737d90d8c3810b7397c923a2fc7be24e9",
+        "url": "https://huggingface.co/Remidesbois/poneglyph-readernet"
+      },
+      "status": "default",
+      "license": "AGPL-3.0",
+      "base_model": "Ultralytics YOLO26n",
+      "benchmark": {
+        "status": "published",
+        "dataset": "Poneglyph historical page-level split, annotated bubbles on full pages",
+        "split": "historical test held out by page (129 pages), previously evaluated and inspected",
+        "date": "2026-11-03",
+        "sample_count": 1221,
+        "sample_unit": "bubbles",
+        "sample_count_source": {
+          "path": "/full_page/test/selected/bubbles"
+        },
+        "hardware": "CPU, ONNX Runtime Node 1.24.3 running the production worker functions",
+        "protocol": "Active 800 px ONNX detector at confidence 0.25, chosen on validation; one-to-one spatial matching at IoU >= 0.5. Unmatched predictions are not verified false positives because annotation completeness is unproven. Not a blind benchmark.",
+        "source_url": "https://huggingface.co/Remidesbois/poneglyph-readernet/blob/0f3cc90737d90d8c3810b7397c923a2fc7be24e9/metrics/retraining_20261103.json",
+        "primary_metric": "matched",
+        "metrics": {
+          "matched": {
+            "label": "Matched bubbles",
+            "value": 1217,
+            "unit": "count",
+            "lower_is_better": false,
+            "display_precision": 0,
+            "source_path": "/full_page/test/selected/matched"
+          },
+          "unmatched": {
+            "label": "Unmatched predictions",
+            "value": 9,
+            "unit": "count",
+            "lower_is_better": true,
+            "display_precision": 0,
+            "source_path": "/full_page/test/selected/unmatched_predictions"
+          }
+        }
+      }
+    },
+    "page-type-classifier": {
+      "display_name": "Poneglyph MobileNetV3 · type de page",
+      "task": "page-type-classification",
+      "artifact": {
+        "repository": "Remidesbois/poneglyph-mobilenetv3-page-classifier",
+        "revision": "1e6411cb32d924617c717c5ee0206ae32d8c928a",
+        "url": "https://huggingface.co/Remidesbois/poneglyph-mobilenetv3-page-classifier"
+      },
+      "status": "default",
+      "license": "MIT",
+      "base_model": "timm mobilenetv3_large_100.ra_in1k",
+      "browser": {
+        "files": {
+          "page_type_classifier.onnx": {
+            "bytes": 16820350,
+            "sha256": "8ed974f08789a4d484a35f141e82747359ba56a9a5243d5aca777fb699905cd8"
+          }
+        }
+      },
+      "benchmark": {
+        "status": "published",
+        "dataset": "pagetype_v2, 129 volumes (One Piece T01-T100 and 29 volumes from other series)",
+        "split": "test held out by volume (15 volumes)",
+        "date": "2026-12-21",
+        "sample_count": 2985,
+        "sample_unit": "pages",
+        "sample_count_source": {
+          "path": "/test/confusion_matrix",
+          "aggregate": "sum"
+        },
+        "hardware": "Not recorded in the pinned artifact",
+        "protocol": "FP32 ONNX, shortest edge 256 then 224 px center crop, four classes (cover, story page, annexe, summary). Epoch selected on 8 separate validation volumes. The cover class is the weakest (F1 0.835).",
+        "source_url": "https://huggingface.co/Remidesbois/poneglyph-mobilenetv3-page-classifier/blob/1e6411cb32d924617c717c5ee0206ae32d8c928a/metrics.json",
+        "primary_metric": "macro_f1",
+        "metrics": {
+          "macro_f1": {
+            "label": "Macro F1",
+            "value": 0.9426140470750773,
+            "unit": "ratio",
+            "lower_is_better": false,
+            "display_precision": 2,
+            "source_path": "/test/macro_f1"
+          },
+          "accuracy": {
+            "label": "Accuracy",
+            "value": 0.9715242881072027,
+            "unit": "ratio",
+            "lower_is_better": false,
+            "display_precision": 2,
+            "source_path": "/test/accuracy"
+          }
+        }
+      }
+    },
+    "f2llm-retrieval": {
+      "display_name": "F2LLM v2 160M Poneglyph",
+      "task": "text-embedding",
+      "artifact": {
+        "repository": "Remidesbois/poneglyph-f2llm-v2-160m-retrieval",
+        "revision": "e895f568e643935a602b92be0302729dbbd2ab3e",
+        "url": "https://huggingface.co/Remidesbois/poneglyph-f2llm-v2-160m-retrieval"
+      },
+      "status": "experimental",
+      "license": "Apache-2.0 (base model); the fine-tune states no license of its own",
+      "base_model": "codefuse-ai/F2LLM-v2-160M",
+      "browser": {
+        "files": {
+          "onnx/model.onnx": {
+            "bytes": 637086140,
+            "sha256": "c4b48b1f5e0d66dead417f4782d9e064ff97c0b2e7bb793bde0532fc0d96f58b"
+          }
+        }
+      },
+      "benchmark": {
+        "status": "not_published",
+        "reason": "The model card reports Hit@10 0.944 on 485 held-out queries, but the pinned repository carries no machine-readable evaluation artifact to verify it against."
       }
     }
   }
