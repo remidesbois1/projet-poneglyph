@@ -95,7 +95,7 @@ def main():
         raise SystemExit("--runs must be >= 1")
 
     image_payload = base64.b64encode(image_path.read_bytes()).decode("ascii")
-    client = TestClient(server.app)
+    client = TestClient(server.app, base_url="http://127.0.0.1")
 
     model_key = args.model_key or (
         server.BBOX_MODEL_KEY if args.endpoint == "/ocr" else server.TEXT_MODEL_KEY

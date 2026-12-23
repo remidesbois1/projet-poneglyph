@@ -4,13 +4,14 @@ import binascii
 import contextlib
 import gc
 import hashlib
+import hmac
 import io
 import json
 import os
 import platform
 import re
 import shutil
-import tempfile
+import sys
 import threading
 import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -22,6 +23,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from prompt_config import get_prompt
 
+# huggingface_hub only resumes partial files over plain HTTP, never through Xet.
+# It reads this variable once, at import time.
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+
 
 BBOX_MODEL_KEY = "bbox"
 TEXT_MODEL_KEY = "base"
@@ -32,6 +37,10 @@ MODEL_REGISTRY_PATH = Path(__file__).with_name("model_registry.json")
 MODEL_REGISTRY_SHA256 = "1868e1f54e8a23dc0abf0edc76d4ea8d96e4517a10fcae1c265cc7a4f57727a8"
 UNSAFE_MODEL_DIR_OVERRIDE_ENV = "PONEGLYPH_ALLOW_UNVERIFIED_MODEL_DIRS"
 MODEL_INSTALL_METADATA_FILENAME = ".poneglyph-model.json"
+LOCAL_TOKEN_ENV = "PONEGLYPH_LOCAL_TOKEN"
+PARENT_PID_ENV = "PONEGLYPH_PARENT_PID"
+ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
+DOWNLOAD_DISK_MARGIN_BYTES = 512 * 1024 * 1024
 RUNTIME_MODEL_FILES = frozenset(
     {
         "chat_template.jinja",
@@ -56,7 +65,7 @@ def load_model_registry(path: Path = MODEL_REGISTRY_PATH):
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Registre de modeles illisible: {exc}") from exc
+        raise RuntimeError(f"Registre de modèles illisible : {exc}") from exc
 
     canonical_payload = json.dumps(
         payload,
@@ -65,10 +74,10 @@ def load_model_registry(path: Path = MODEL_REGISTRY_PATH):
         separators=(",", ":"),
     ).encode("utf-8")
     if hashlib.sha256(canonical_payload).hexdigest() != MODEL_REGISTRY_SHA256:
-        raise RuntimeError("Le registre de modeles ne correspond pas a l'ancre integree.")
+        raise RuntimeError("Le registre de modèles ne correspond pas à l'ancre intégrée.")
 
     if payload.get("schema_version") != 1:
-        raise RuntimeError("Version de registre de modeles non prise en charge.")
+        raise RuntimeError("Version de registre de modèles non prise en charge.")
 
     models = payload.get("models")
     expected_keys = {
@@ -78,7 +87,7 @@ def load_model_registry(path: Path = MODEL_REGISTRY_PATH):
         SURYA_BBOX_MODEL_KEY,
     }
     if not isinstance(models, dict) or set(models) != expected_keys:
-        raise RuntimeError("Le registre doit definir exactement les quatre modeles locaux.")
+        raise RuntimeError("Le registre doit définir exactement les quatre modèles locaux.")
 
     sha_pattern = re.compile(r"^[0-9a-f]{64}$")
     revision_pattern = re.compile(r"^[0-9a-f]{40}$")
@@ -96,9 +105,9 @@ def load_model_registry(path: Path = MODEL_REGISTRY_PATH):
             or PurePosixPath(dir_name).name != dir_name
             or PureWindowsPath(dir_name).name != dir_name
         ):
-            raise RuntimeError(f"Dossier de modele invalide pour {model_key}.")
+            raise RuntimeError(f"Dossier de modèle invalide pour {model_key}.")
         if entry.get("trust_remote_code") is not False:
-            raise RuntimeError(f"Le code distant doit rester desactive pour {model_key}.")
+            raise RuntimeError(f"Le code distant doit rester désactivé pour {model_key}.")
 
         files = entry.get("files")
         if not isinstance(files, list) or not files:
@@ -182,7 +191,7 @@ BBOX_OCR_MODEL_KEYS = {BBOX_MODEL_KEY, SURYA_BBOX_MODEL_KEY}
 SURYA_MODEL_KEYS = {SURYA_MODEL_KEY, SURYA_BBOX_MODEL_KEY}
 TEXT_USER_PROMPT = get_prompt("ocr_lighton_bubble", "LIGHTON_USER_PROMPT")
 SURYA_USER_PROMPT = get_prompt("ocr_surya_bubble", "PONEGLYPH_SURYA_USER_PROMPT", "SURYA_USER_PROMPT")
-SURYA_BBOX_USER_PROMPT = get_prompt("ocr_page_bbox", "PONEGLYPH_SURYA_BBOX_USER_PROMPT", "SURYA_BBOX_USER_PROMPT")
+SURYA_BBOX_USER_PROMPT = get_prompt("ocr_page_bbox_training_lines", "PONEGLYPH_SURYA_BBOX_USER_PROMPT", "SURYA_BBOX_USER_PROMPT")
 MAX_IMAGE_SIZE = (1540, 1540)
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 MAX_IMAGE_BASE64_CHARS = ((MAX_IMAGE_BYTES + 2) // 3) * 4
@@ -353,7 +362,9 @@ model_states = {
         "generation_engine": GENERATION_ENGINE_TRANSFORMERS,
         "last_generation_profile": None,
         "loading": False,
-        "last_error": None,
+        # A load error blocks the model; an inference error only describes the last call.
+        "load_error": None,
+        "last_inference_error": None,
         "integrity_error": None,
         "download": make_download_state(),
         "download_staging_dir": None,
@@ -365,7 +376,50 @@ model_states = {
 
 inference_lock = threading.Lock()
 
-app = FastAPI(title="Poneglyph Local OCR Backend")
+app = FastAPI(
+    title="Poneglyph Local OCR Backend",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
+
+
+class LocalAccessMiddleware:
+    """Only the desktop shell that launched this process may call it.
+
+    The shell passes a random token through the environment. Without a token (manual
+    launch), web pages are still kept out by the Host and Origin checks.
+    """
+
+    def __init__(self, wrapped_app):
+        self.wrapped_app = wrapped_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            refusal = self.refusal(dict(scope["headers"]))
+            if refusal is not None:
+                await refusal(scope, receive, send)
+                return
+        await self.wrapped_app(scope, receive, send)
+
+    @staticmethod
+    def refusal(headers):
+        host = headers.get(b"host", b"").decode("latin-1").rsplit(":", 1)[0]
+        if host not in ALLOWED_LOCAL_HOSTS or b"origin" in headers:
+            return error_response(403, "Appel refusé par le moteur OCR local.")
+        expected_token = os.environ.get(LOCAL_TOKEN_ENV, "").encode("latin-1")
+        if expected_token and not hmac.compare_digest(
+            headers.get(b"x-poneglyph-token", b""), expected_token
+        ):
+            return error_response(401, "Jeton du moteur OCR local invalide.")
+        return None
+
+
+app.add_middleware(LocalAccessMiddleware)
+
+
+def error_response(status_code: int, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"error": message})
 
 
 class OcrRequest(BaseModel):
@@ -380,21 +434,21 @@ class OcrRequest(BaseModel):
 
 def normalize_model_key(model_key: str) -> str:
     if model_key not in MODEL_CONFIGS:
-        raise ValueError(f"Modele local inconnu: {model_key}")
+        raise ValueError(f"Modèle local inconnu : {model_key}")
     return model_key
 
 
 def normalize_text_ocr_model_key(model_key: str) -> str:
     model_key = normalize_model_key(model_key)
     if model_key not in TEXT_OCR_MODEL_KEYS:
-        raise ValueError(f"Le modele {model_key} ne fournit pas d'OCR texte classique.")
+        raise ValueError(f"Le modèle {model_key} ne fournit pas d'OCR de bulle.")
     return model_key
 
 
 def normalize_bbox_ocr_model_key(model_key: str) -> str:
     model_key = normalize_model_key(model_key)
     if model_key not in BBOX_OCR_MODEL_KEYS:
-        raise ValueError(f"Le modele {model_key} ne fournit pas d'OCR bbox full-page.")
+        raise ValueError(f"Le modèle {model_key} ne fournit pas d'OCR de page.")
     return model_key
 
 
@@ -436,8 +490,8 @@ def configured_model_dir_override(model_key: str):
             return env_value, False
         if not env_bool(UNSAFE_MODEL_DIR_OVERRIDE_ENV, False):
             raise RuntimeError(
-                f"Le chemin {env_name} est un override local non verifie. "
-                f"Reserve au developpement: activez explicitement "
+                f"Le chemin {env_name} désigne un modèle local non vérifié. "
+                f"Réservé au développement : activez explicitement "
                 f"{UNSAFE_MODEL_DIR_OVERRIDE_ENV}=1."
             )
         return env_value, True
@@ -487,7 +541,7 @@ def verify_snapshot_against_manifest(
 ) -> None:
     root = Path(model_dir)
     if not root.is_dir():
-        raise ModelIntegrityError(f"Dossier de modele absent: {root}")
+        raise ModelIntegrityError(f"Dossier de modèle absent : {root}")
 
     expected_paths = set()
     for file_entry in manifest_entry["files"]:
@@ -495,7 +549,7 @@ def verify_snapshot_against_manifest(
         expected_paths.add(relative_path)
         file_path = root.joinpath(*PurePosixPath(relative_path).parts)
         if file_path.is_symlink() or not file_path.is_file():
-            raise ModelIntegrityError(f"Fichier de modele absent ou non regulier: {relative_path}")
+            raise ModelIntegrityError(f"Fichier de modèle absent ou non régulier : {relative_path}")
         actual_size = file_path.stat().st_size
         if actual_size != file_entry["size"]:
             raise ModelIntegrityError(
@@ -524,7 +578,7 @@ def verify_snapshot_against_manifest(
     )
     if forbidden_paths:
         raise ModelIntegrityError(
-            "Fichiers executables non manifestes interdits: " + ", ".join(forbidden_paths)
+            "Fichiers exécutables hors manifeste interdits : " + ", ".join(forbidden_paths)
         )
 
     if reject_unexpected:
@@ -533,7 +587,7 @@ def verify_snapshot_against_manifest(
         unexpected_paths = sorted(actual_paths - allowed_paths)
         if unexpected_paths:
             raise ModelIntegrityError(
-                "Fichiers inattendus dans le snapshot: " + ", ".join(unexpected_paths)
+                "Fichiers inattendus dans le modèle : " + ", ".join(unexpected_paths)
             )
 
 
@@ -542,7 +596,7 @@ def verify_unsafe_local_model_dir(model_key: str, model_dir) -> None:
     missing = [name for name in required_files if not Path(model_dir, name).is_file()]
     if missing:
         raise ModelIntegrityError(
-            f"Override local incomplet pour {model_key}: {', '.join(missing)}."
+            f"Modèle local incomplet pour {model_key} : {', '.join(missing)}."
         )
 
 
@@ -802,25 +856,65 @@ def promote_staged_model(staging_dir: Path, model_dir: Path) -> None:
             pass
 
 
+def model_staging_dir(model_key: str) -> Path:
+    """Stable per revision, so an interrupted download resumes where it stopped."""
+    model_dir = Path(default_app_model_dir(model_key))
+    revision = model_registry_entry(model_key)["revision"]
+    return model_dir.with_name(f".{model_dir.name}.staging-{revision[:12]}")
+
+
+def ensure_free_disk_space(model_key: str) -> None:
+    staging_dir = model_staging_dir(model_key)
+    staging_dir.parent.mkdir(parents=True, exist_ok=True)
+    remaining = max(0, get_model_total_bytes(model_key) - directory_size_bytes(staging_dir))
+    required = remaining + DOWNLOAD_DISK_MARGIN_BYTES
+    free = shutil.disk_usage(staging_dir.parent).free
+    if free < required:
+        required_gb, free_gb = (
+            f"{value / 1e9:.1f}".replace(".", ",") for value in (required, free)
+        )
+        raise RuntimeError(
+            f"Espace disque insuffisant : {required_gb} Go nécessaires, {free_gb} Go libres."
+        )
+
+
+def purge_model_leftovers() -> None:
+    """Delete what interrupted downloads and replaced installs left behind."""
+    for model_key in MODEL_CONFIGS:
+        try:
+            if model_uses_unsafe_dir_override(model_key):
+                continue
+        except RuntimeError:
+            continue
+        model_dir = Path(default_app_model_dir(model_key))
+        current_staging = model_staging_dir(model_key)
+        with get_model_state(model_key)["model_lock"]:
+            leftovers = [
+                path
+                for path in model_dir.parent.glob(f".{model_dir.name}.staging-*")
+                if path != current_staging
+            ]
+            # A backup is the only copy left when activation was interrupted.
+            if model_is_installed(model_key):
+                leftovers.extend(model_dir.parent.glob(f".{model_dir.name}.backup-*"))
+            for path in leftovers:
+                shutil.rmtree(path, ignore_errors=True)
+
+
 def download_model(model_key: str = DEFAULT_MODEL_KEY) -> None:
     model_key = normalize_model_key(model_key)
     if model_uses_unsafe_dir_override(model_key):
         raise RuntimeError(
-            "Le telechargement Hub est desactive pour un override local non verifie. "
-            "Installez manuellement le modele de developpement dans ce dossier."
+            "Le téléchargement est désactivé pour un modèle local non vérifié. "
+            "Installez manuellement le modèle de développement dans ce dossier."
         )
 
     from huggingface_hub import snapshot_download
 
     entry = model_registry_entry(model_key)
     model_dir = Path(default_app_model_dir(model_key))
-    model_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging_dir = Path(
-        tempfile.mkdtemp(
-            prefix=f".{model_dir.name}.staging-",
-            dir=model_dir.parent,
-        )
-    )
+    staging_dir = model_staging_dir(model_key)
+    staging_dir.mkdir(parents=True, exist_ok=True)
     state = get_model_state(model_key)
     with state["download_lock"]:
         state["download_staging_dir"] = str(staging_dir)
@@ -852,15 +946,17 @@ def download_model(model_key: str = DEFAULT_MODEL_KEY) -> None:
         with state["model_lock"]:
             promote_staged_model(staging_dir, model_dir)
             state["integrity_error"] = None
+            state["load_error"] = None
+    except ModelIntegrityError:
+        # Resuming from corrupted files would fail forever; any other error keeps them.
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
     finally:
         with state["download_lock"]:
             state["download_staging_dir"] = None
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def download_model_worker(model_key: str) -> None:
-    state = get_model_state(model_key)
     try:
         total_bytes = get_model_total_bytes(model_key)
         update_download_state(
@@ -878,26 +974,22 @@ def download_model_worker(model_key: str) -> None:
             downloaded_bytes=downloaded_bytes,
             finished_at=time.time(),
         )
-        state["last_error"] = None
-        state["integrity_error"] = None
     except Exception as exc:
-        message = str(exc)
         update_download_state(
             model_key,
             active=False,
             ok=False,
-            error=message,
+            error=str(exc),
             downloaded_bytes=model_dir_size_bytes(model_key),
             finished_at=time.time(),
         )
-        state["last_error"] = message
 
 
 def start_model_download(model_key: str = DEFAULT_MODEL_KEY) -> bool:
     model_key = normalize_model_key(model_key)
     if model_uses_unsafe_dir_override(model_key):
         raise RuntimeError(
-            "Le telechargement Hub est desactive pour un override local non verifie."
+            "Le téléchargement est désactivé pour un modèle local non vérifié."
         )
     state = get_model_state(model_key)
     with state["download_lock"]:
@@ -915,6 +1007,7 @@ def start_model_download(model_key: str = DEFAULT_MODEL_KEY) -> bool:
             )
             return False
 
+        ensure_free_disk_space(model_key)
         state["download"].update(
             active=True,
             ok=None,
@@ -1138,8 +1231,8 @@ def load_transformers_model(
                 pass
 
     raise RuntimeError(
-        "Impossible de charger le modele transformers avec les implementations "
-        f"d'attention disponibles: {' | '.join(errors)}"
+        "Impossible de charger le modèle avec les implémentations d'attention "
+        f"disponibles : {' | '.join(errors)}"
     )
 
 
@@ -1154,7 +1247,7 @@ def maybe_compile_transformers_model(torch_module, model, selected_device: str):
     try:
         return compile_fn(model, mode="reduce-overhead", fullgraph=False), True, None
     except Exception as exc:
-        return model, False, f"torch.compile a echoue, modele non compile: {exc}"
+        return model, False, f"torch.compile a échoué, modèle non compilé : {exc}"
 
 
 def lighton_fast_decode_requested(
@@ -1252,7 +1345,7 @@ def maybe_enable_lighton_fast_engine(
     except Exception as exc:
         disable_optimized_engine(
             model_key,
-            f"Optimisation Flash KV indisponible, fallback Transformers: {exc}",
+            f"Accélération Flash KV indisponible, moteur Transformers standard utilisé : {exc}",
         )
         return False
 
@@ -1315,7 +1408,6 @@ def maybe_enable_surya_fast_engine(
                 1,
                 minimum=1,
             ),
-            use_delta_kernels=False,
             use_fused_mlp=env_bool(
                 "PONEGLYPH_SURYA_FAST_FUSED_MLP",
                 True,
@@ -1348,8 +1440,8 @@ def maybe_enable_surya_fast_engine(
     except Exception as exc:
         disable_optimized_engine(
             model_key,
-            "Optimisation hybride Surya indisponible, fallback "
-            f"Transformers: {exc}",
+            "Accélération Surya indisponible, moteur Transformers standard "
+            f"utilisé : {exc}",
         )
         return False
 
@@ -1382,7 +1474,6 @@ def load_transformers_backend(
     state["attention_implementation"] = attention_implementation
     state["compiled"] = False
     state["compile_error"] = None
-    state["last_error"] = None
 
     optimized = maybe_enable_lighton_fast_engine(
         model_key,
@@ -1514,7 +1605,7 @@ def maybe_warmup_model(model_key: str) -> None:
             if optimized and state.get("optimized_engine") is None:
                 break
     except Exception as exc:
-        state["warmup_error"] = f"Warmup ignore: {exc}"
+        state["warmup_error"] = f"Préchauffage ignoré : {exc}"
 
 
 def load_model(model_key: str = DEFAULT_MODEL_KEY) -> None:
@@ -1527,53 +1618,54 @@ def load_model(model_key: str = DEFAULT_MODEL_KEY) -> None:
     with state["model_lock"]:
         if model_is_loaded(model_key):
             return
-
-        if not model_is_installed(model_key):
-            model_label = MODEL_CONFIGS[model_key]["label"]
-            raise RuntimeError(
-                f"Le modele {model_label} n'est pas installe. Lancez d'abord le telechargement."
-            )
-
         try:
-            ensure_model_integrity(model_key, verify_hashes=True)
-        except ModelIntegrityError as exc:
-            message = (
-                f"Le modele {MODEL_CONFIGS[model_key]['label']} a echoue au controle "
-                f"d'integrite: {exc} Relancez son telechargement."
-            )
-            state["integrity_error"] = str(exc)
-            state["last_error"] = message
-            raise RuntimeError(message) from exc
-
-        state["integrity_error"] = None
-
-        state["loading"] = True
-        clear_loaded_model_state(state)
-        torch = None
-        try:
-            torch = get_torch()
-            selected_device = pick_device(torch)
-            selected_dtype = pick_dtype(torch, selected_device)
-            loaded_processor = load_processor(model_key)
-            load_transformers_backend(
-                model_key,
-                loaded_processor,
-                selected_device,
-                selected_dtype,
-            )
-            maybe_warmup_model(model_key)
-            return
+            load_verified_model(model_key, state)
         except Exception as exc:
-            clear_loaded_model_state(state)
-            state["last_error"] = str(exc)
-            if torch is not None:
-                try:
-                    clear_torch_cache(torch)
-                except Exception:
-                    pass
+            state["load_error"] = describe_runtime_error(exc)
             raise
-        finally:
-            state["loading"] = False
+        state["load_error"] = None
+        state["last_inference_error"] = None
+
+
+def load_verified_model(model_key: str, state) -> None:
+    model_label = MODEL_CONFIGS[model_key]["label"]
+    if not model_is_installed(model_key):
+        raise RuntimeError(
+            f"Le modèle {model_label} n'est pas installé. Lancez d'abord le téléchargement."
+        )
+
+    try:
+        ensure_model_integrity(model_key, verify_hashes=True)
+    except ModelIntegrityError as exc:
+        state["integrity_error"] = str(exc)
+        raise RuntimeError(
+            f"Le modèle {model_label} a échoué au contrôle d'intégrité : {exc} "
+            "Relancez son téléchargement."
+        ) from exc
+    state["integrity_error"] = None
+
+    state["loading"] = True
+    clear_loaded_model_state(state)
+    torch = None
+    try:
+        torch = get_torch()
+        selected_device = pick_device(torch)
+        selected_dtype = pick_dtype(torch, selected_device)
+        loaded_processor = load_processor(model_key)
+        load_transformers_backend(
+            model_key,
+            loaded_processor,
+            selected_device,
+            selected_dtype,
+        )
+        maybe_warmup_model(model_key)
+    except Exception:
+        clear_loaded_model_state(state)
+        if torch is not None:
+            clear_torch_cache(torch)
+        raise
+    finally:
+        state["loading"] = False
 
 
 def parse_bubbles(output_text: str):
@@ -1606,14 +1698,13 @@ def model_status_payload(model_key: str = DEFAULT_MODEL_KEY):
         and model_is_installed(model_key)
     )
     loaded = state["processor"] is not None and state["model"] is not None
-    status_error = configuration_error or state["last_error"]
     return {
         "installed": installed,
         "artifact_revision": model_registry_entry(model_key)["revision"],
         "unsafe_model_override": configuration_error is not None or model_uses_unsafe_dir_override(model_key),
         "loaded": loaded,
         "loading": state["loading"],
-        "ready": installed and loaded and not state["loading"] and status_error is None,
+        "ready": installed and loaded and not state["loading"],
         "model_dir": model_dir,
         "device": state["device"],
         "dtype": dtype_name(state["dtype"]) if state["dtype"] is not None else None,
@@ -1631,7 +1722,8 @@ def model_status_payload(model_key: str = DEFAULT_MODEL_KEY):
         "last_generation_profile": state["last_generation_profile"],
         "warmup_error": state["warmup_error"],
         "warmup_timings_ms": state["warmup_timings_ms"],
-        "error": status_error,
+        "error": configuration_error or state["load_error"],
+        "last_inference_error": state["last_inference_error"],
         "integrity_error": state["integrity_error"],
         "download": (
             download_status_snapshot(model_key)
@@ -1657,16 +1749,10 @@ def decode_image_request(request: OcrRequest):
     try:
         decoded = base64.b64decode(request.image_bytes_base64, validate=True)
         if len(decoded) > MAX_IMAGE_BYTES:
-            return JSONResponse(
-                status_code=413,
-                content={"error": "Image trop volumineuse."},
-            )
+            return error_response(413, "Image trop volumineuse.")
         return decoded
     except (binascii.Error, ValueError) as exc:
-        return JSONResponse(
-            status_code=400,
-            content={"error": f"Image base64 invalide: {exc}"},
-        )
+        return error_response(400, f"Image base64 invalide : {exc}")
 
 
 def runtime_metadata_payload(model_key: str):
@@ -1706,7 +1792,7 @@ def decode_generated_tokens(loaded_processor, token_ids):
     tokenizer = getattr(loaded_processor, "tokenizer", None)
     if tokenizer is not None:
         return tokenizer.decode(token_ids, skip_special_tokens=True)
-    raise RuntimeError("Le processor OCR ne fournit pas de decodeur de tokens.")
+    raise RuntimeError("Le processeur OCR ne fournit pas de décodeur de texte.")
 
 
 def move_inputs_to_device(inputs, selected_device: str, selected_dtype):
@@ -1770,8 +1856,8 @@ def transformers_generate(model_key: str, image, messages, max_new_tokens_overri
         except Exception as exc:
             disable_optimized_engine(
                 model_key,
-                "Erreur moteur optimise pendant l'inference, fallback "
-                f"Transformers: {exc}",
+                "Erreur du moteur accéléré pendant la lecture, moteur Transformers "
+                f"standard utilisé : {exc}",
             )
             loaded_model = state["model"]
             if model_key == SURYA_MODEL_KEY:
@@ -1816,20 +1902,24 @@ def generate_with_model(
     if active_backend == BACKEND_TRANSFORMERS:
         return transformers_generate(model_key, image, messages, max_new_tokens_override)
 
-    raise RuntimeError("Aucun modele local charge pour l'inference.")
+    raise RuntimeError("Aucun modèle local n'est chargé.")
 
 
-def record_runtime_error(model_key: str, exc: RuntimeError) -> str:
-    message = str(exc)
-    if "out of memory" in message.lower():
-        try:
-            torch = get_torch()
-            clear_torch_cache(torch)
-        except Exception:
-            pass
-        message = "Memoire GPU insuffisante pour l'inference locale."
-    get_model_state(model_key)["last_error"] = message
-    return message
+def describe_runtime_error(exc: Exception) -> str:
+    message = str(exc) or type(exc).__name__
+    if "out of memory" not in message.lower():
+        return message
+    try:
+        clear_torch_cache(get_torch())
+    except Exception:
+        pass
+    return "Mémoire GPU insuffisante. Libérez les modèles inutilisés, puis réessayez."
+
+
+@app.get("/ready")
+def ready():
+    """Cheap startup probe: /health imports PyTorch, which can take many seconds."""
+    return {"ok": True}
 
 
 @app.get("/health")
@@ -1890,7 +1980,12 @@ def health():
             "active_backend": global_active_backend(),
             "backend_fallback_reason": default_state["backend_fallback_reason"],
             "perf_options": perf_options_payload(),
-            "error": str(exc),
+            "error": (
+                "PyTorch n'est pas installé pour le Python utilisé par l'application "
+                f"({sys.executable})."
+                if isinstance(exc, ModuleNotFoundError)
+                else str(exc)
+            ),
             "model_loaded": get_model_state(BBOX_MODEL_KEY)["processor"] is not None
             and get_model_state(BBOX_MODEL_KEY)["model"] is not None,
             "models": loaded_models_payload(),
@@ -1902,32 +1997,32 @@ def model_status(model_key: str = DEFAULT_MODEL_KEY):
     try:
         return model_status_payload(model_key)
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"error": str(exc)})
+        return error_response(400, str(exc))
 
 
 @app.post("/model/load")
 def model_load(model_key: str = DEFAULT_MODEL_KEY):
     try:
         model_key = normalize_model_key(model_key)
+    except ValueError as exc:
+        return error_response(400, str(exc))
+    try:
         with inference_lock:
             load_model(model_key)
         return model_status_payload(model_key)
-    except Exception as exc:
-        if model_key in MODEL_CONFIGS:
-            get_model_state(model_key)["last_error"] = str(exc)
-            status = model_status_payload(model_key)
-        else:
-            status = {"error": str(exc)}
-        status["error"] = str(exc)
-        return JSONResponse(status_code=500, content=status)
+    except Exception:
+        return JSONResponse(status_code=500, content=model_status_payload(model_key))
 
 
 @app.post("/model/unload")
-def model_unload():
-    """Release resident weights between batch passes under the existing inference lock."""
+def model_unload(model_key: Optional[str] = None):
+    """Release one model, or all of them, once the current inference is over."""
+    if model_key is not None and model_key not in model_states:
+        return error_response(400, f"Modèle local inconnu : {model_key}")
+    states = list(model_states.values()) if model_key is None else [model_states[model_key]]
     with inference_lock:
-        loaded = any(state.get("model") is not None for state in model_states.values())
-        for state in model_states.values():
+        loaded = any(state.get("model") is not None for state in states)
+        for state in states:
             clear_loaded_model_state(state)
         if loaded:
             clear_torch_cache(get_torch())
@@ -1960,99 +2055,86 @@ def model_download(model_key: str = DEFAULT_MODEL_KEY):
         )
 
 
+def run_ocr_request(request: OcrRequest, model_key: str, parse_output, max_image_size=None):
+    start = time.perf_counter()
+    image_bytes = decode_image_request(request)
+    if isinstance(image_bytes, JSONResponse):
+        return image_bytes
+
+    from PIL import Image
+
+    try:
+        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+        return error_response(400, f"Image illisible : {exc}")
+    if max_image_size is not None:
+        image.thumbnail(max_image_size, Image.Resampling.LANCZOS)
+    messages = messages_for_model(model_key, request.prompt)
+    preprocess_ms = int((time.perf_counter() - start) * 1000)
+
+    state = get_model_state(model_key)
+    with inference_lock:
+        try:
+            load_model(model_key)
+        except Exception:
+            return error_response(500, state["load_error"])
+
+        generate_start = time.perf_counter()
+        try:
+            output_text = generate_with_model(model_key, image, messages)
+        except Exception as exc:
+            state["last_inference_error"] = describe_runtime_error(exc)
+            return error_response(500, state["last_inference_error"])
+        generate_ms = int((time.perf_counter() - generate_start) * 1000)
+        state["last_inference_error"] = None
+        metadata = runtime_metadata_payload(model_key)
+
+    postprocess_start = time.perf_counter()
+    parsed = parse_output(output_text)
+    postprocess_ms = int((time.perf_counter() - postprocess_start) * 1000)
+    return {
+        **parsed,
+        "raw_text": output_text,
+        "elapsed_ms": int((time.perf_counter() - start) * 1000),
+        "preprocess_ms": preprocess_ms,
+        "generate_ms": generate_ms,
+        "postprocess_ms": postprocess_ms,
+        **metadata,
+    }
+
+
 @app.post("/ocr")
 def ocr(request: OcrRequest, model_key: str = BBOX_MODEL_KEY):
-    start = time.perf_counter()
     try:
         model_key = normalize_bbox_ocr_model_key(model_key)
-        image_bytes = decode_image_request(request)
-        if isinstance(image_bytes, JSONResponse):
-            return image_bytes
-
-        from PIL import Image
-
-        with inference_lock:
-            load_model(model_key)
-
-            preprocess_start = time.perf_counter()
-            image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-            image.thumbnail(MAX_IMAGE_SIZE, Image.Resampling.LANCZOS)
-            messages = messages_for_model(model_key, request.prompt)
-            preprocess_ms = int((time.perf_counter() - preprocess_start) * 1000)
-
-            generate_start = time.perf_counter()
-            output_text = generate_with_model(model_key, image, messages)
-            generate_ms = int((time.perf_counter() - generate_start) * 1000)
-
-        postprocess_start = time.perf_counter()
-        bubbles = parse_bubbles(output_text)
-        postprocess_ms = int((time.perf_counter() - postprocess_start) * 1000)
-        elapsed_ms = int((time.perf_counter() - start) * 1000)
-        get_model_state(model_key)["last_error"] = None
-        return {
-            "bubbles": bubbles,
-            "raw_text": output_text,
-            "elapsed_ms": elapsed_ms,
-            "preprocess_ms": preprocess_ms,
-            "generate_ms": generate_ms,
-            "postprocess_ms": postprocess_ms,
-            **runtime_metadata_payload(model_key),
-        }
-    except RuntimeError as exc:
-        message = record_runtime_error(model_key, exc)
-        return JSONResponse(status_code=500, content={"error": message})
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"error": str(exc)})
-    except Exception as exc:
-        get_model_state(model_key)["last_error"] = str(exc)
-        return JSONResponse(status_code=500, content={"error": str(exc)})
+        return error_response(400, str(exc))
+    return run_ocr_request(
+        request,
+        model_key,
+        lambda output_text: {"bubbles": parse_bubbles(output_text)},
+        max_image_size=MAX_IMAGE_SIZE,
+    )
 
 
 @app.post("/ocr/text")
 def text_ocr(request: OcrRequest, model_key: str = TEXT_MODEL_KEY):
-    start = time.perf_counter()
     try:
         model_key = normalize_text_ocr_model_key(model_key)
-        image_bytes = decode_image_request(request)
-        if isinstance(image_bytes, JSONResponse):
-            return image_bytes
-
-        from PIL import Image
-
-        with inference_lock:
-            load_model(model_key)
-
-            preprocess_start = time.perf_counter()
-            image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-            messages = messages_for_model(model_key, request.prompt)
-            preprocess_ms = int((time.perf_counter() - preprocess_start) * 1000)
-
-            generate_start = time.perf_counter()
-            output_text = generate_with_model(model_key, image, messages)
-            generate_ms = int((time.perf_counter() - generate_start) * 1000)
-
-        postprocess_start = time.perf_counter()
-        text = output_text.strip()
-        postprocess_ms = int((time.perf_counter() - postprocess_start) * 1000)
-        elapsed_ms = int((time.perf_counter() - start) * 1000)
-        get_model_state(model_key)["last_error"] = None
-        return {
-            "text": text,
-            "raw_text": output_text,
-            "elapsed_ms": elapsed_ms,
-            "preprocess_ms": preprocess_ms,
-            "generate_ms": generate_ms,
-            "postprocess_ms": postprocess_ms,
-            **runtime_metadata_payload(model_key),
-        }
-    except RuntimeError as exc:
-        message = record_runtime_error(model_key, exc)
-        return JSONResponse(status_code=500, content={"error": message})
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"error": str(exc)})
-    except Exception as exc:
-        get_model_state(model_key)["last_error"] = str(exc)
-        return JSONResponse(status_code=500, content={"error": str(exc)})
+        return error_response(400, str(exc))
+    return run_ocr_request(
+        request,
+        model_key,
+        lambda output_text: {"text": output_text.strip()},
+    )
+
+
+def exit_with_parent(parent_pid: int) -> None:
+    """Stop when the desktop shell dies. Windows uses a Job Object set by the shell instead."""
+    while os.getppid() == parent_pid:
+        time.sleep(2)
+    os._exit(0)
 
 
 def parse_args():
@@ -2069,4 +2151,10 @@ if __name__ == "__main__":
 
     import uvicorn
 
-    uvicorn.run(app, host=args.host, port=args.port)
+    parent_pid = os.environ.get(PARENT_PID_ENV, "")
+    if os.name != "nt" and parent_pid.isdigit() and os.getppid() == int(parent_pid):
+        threading.Thread(target=exit_with_parent, args=(int(parent_pid),), daemon=True).start()
+    threading.Thread(target=purge_model_leftovers, daemon=True).start()
+
+    # The shell polls every few seconds: access lines would drown the errors in its log file.
+    uvicorn.run(app, host=args.host, port=args.port, access_log=False)

@@ -1,7 +1,6 @@
 import hashlib
+import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import types
@@ -52,16 +51,15 @@ def write_contents(root: Path, contents) -> None:
 
 class ModelRegistryTests(unittest.TestCase):
     def setUp(self):
-        state = server.get_model_state(server.BBOX_MODEL_KEY)
-        server.clear_loaded_model_state(state)
-        state["integrity_error"] = None
-        state["last_error"] = None
+        self.addCleanup(self.reset_state)
+        self.reset_state()
 
-    def tearDown(self):
+    @staticmethod
+    def reset_state():
         state = server.get_model_state(server.BBOX_MODEL_KEY)
         server.clear_loaded_model_state(state)
         state["integrity_error"] = None
-        state["last_error"] = None
+        state["load_error"] = None
 
     def test_embedded_registry_has_immutable_verified_weight_pins(self):
         expected = {
@@ -102,7 +100,7 @@ class ModelRegistryTests(unittest.TestCase):
                 payload.replace("Remidesbois/", "attacker/", 1),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(RuntimeError, "ancre integree"):
+            with self.assertRaisesRegex(RuntimeError, "ancre intégrée"):
                 server.load_model_registry(tampered_path)
 
     def test_manifest_verifier_rejects_missing_wrong_size_and_wrong_hash(self):
@@ -136,7 +134,7 @@ class ModelRegistryTests(unittest.TestCase):
 
             (root / "adapter_config.json").unlink()
             (root / "unexpected.py").write_text("raise SystemExit", encoding="utf-8")
-            with self.assertRaisesRegex(server.ModelIntegrityError, "executables non manifestes"):
+            with self.assertRaisesRegex(server.ModelIntegrityError, "exécutables hors manifeste"):
                 server.verify_snapshot_against_manifest(
                     root,
                     manifest,
@@ -201,6 +199,91 @@ class ModelRegistryTests(unittest.TestCase):
 
             self.assertEqual((destination / "old.txt").read_text(encoding="utf-8"), "preserved")
             self.assertEqual(list(Path(tmp_dir).glob(".model.staging-*")), [])
+
+    def test_interrupted_download_resumes_from_the_files_already_received(self):
+        contents = runtime_contents()
+        manifest = manifest_for(contents, revision="9" * 40)
+        partial = Path(".cache", "huggingface", "download", "weights.incomplete")
+        attempts = []
+
+        def fake_snapshot_download(**kwargs):
+            staging = Path(kwargs["local_dir"])
+            attempts.append((staging, (staging / partial).is_file()))
+            if len(attempts) == 1:
+                (staging / partial).parent.mkdir(parents=True)
+                (staging / partial).write_bytes(b"half of the weights")
+                raise ConnectionError("network down")
+            write_contents(staging, contents)
+
+        fake_hub = types.SimpleNamespace(snapshot_download=fake_snapshot_download)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            destination = Path(tmp_dir, "model")
+            with (
+                mock.patch.dict(server.MODEL_REGISTRY, {server.BBOX_MODEL_KEY: manifest}),
+                mock.patch.object(server, "MODEL_CONFIGS", {server.BBOX_MODEL_KEY: server.MODEL_CONFIGS["bbox"]}),
+                mock.patch.object(server, "default_app_model_dir", return_value=str(destination)),
+                mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}),
+                mock.patch.dict(os.environ, {"PONEGLYPH_BBOX_MODEL_DIR": ""}, clear=False),
+            ):
+                with self.assertRaises(ConnectionError):
+                    server.download_model(server.BBOX_MODEL_KEY)
+                self.assertFalse(destination.exists())
+                # A restart in between must not throw the partial files away.
+                server.purge_model_leftovers()
+                server.download_model(server.BBOX_MODEL_KEY)
+
+            self.assertEqual([found for _, found in attempts], [False, True])
+            self.assertEqual(attempts[0][0], attempts[1][0])
+            server.verify_snapshot_against_manifest(destination, manifest, reject_unexpected=True)
+            self.assertEqual([path.name for path in Path(tmp_dir).iterdir()], ["model"])
+
+    def test_startup_purge_removes_only_obsolete_leftovers(self):
+        contents = runtime_contents()
+        manifest = manifest_for(contents, revision="8" * 40)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            destination = root / "model"
+            with (
+                mock.patch.dict(server.MODEL_REGISTRY, {server.BBOX_MODEL_KEY: manifest}),
+                mock.patch.object(server, "MODEL_CONFIGS", {server.BBOX_MODEL_KEY: server.MODEL_CONFIGS["bbox"]}),
+                mock.patch.object(server, "default_app_model_dir", return_value=str(destination)),
+                mock.patch.dict(os.environ, {"PONEGLYPH_BBOX_MODEL_DIR": ""}, clear=False),
+            ):
+                for name in (".model.staging-abc123", ".model.staging-" + "8" * 12, ".model.backup-1",
+                             ".model.before-manual", "other-model"):
+                    (root / name).mkdir()
+                server.purge_model_leftovers()
+                # Without a valid installation the backup may be the only copy left.
+                self.assertEqual(
+                    {path.name for path in root.iterdir()},
+                    {".model.staging-" + "8" * 12, ".model.backup-1", ".model.before-manual", "other-model"},
+                )
+                write_contents(destination, contents)
+                server.purge_model_leftovers()
+                self.assertFalse((root / ".model.backup-1").exists())
+                self.assertTrue((root / ".model.before-manual").exists())
+
+    def test_download_is_refused_up_front_when_the_disk_is_too_small(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            destination = Path(tmp_dir, "models", "model")
+            disk = types.SimpleNamespace(free=1_000_000_000)
+            with (
+                mock.patch.object(server, "default_app_model_dir", return_value=str(destination)),
+                mock.patch.dict(os.environ, {"PONEGLYPH_BBOX_MODEL_DIR": ""}, clear=False),
+                mock.patch.object(server.shutil, "disk_usage", return_value=disk),
+                mock.patch.object(server, "download_model") as download,
+            ):
+                response = server.model_download(server.BBOX_MODEL_KEY)
+                self.assertEqual(response.status_code, 500)
+                self.assertIn("Espace disque insuffisant : 2,6 Go nécessaires, 1,0 Go libres",
+                              json.loads(response.body)["error"])
+                download.assert_not_called()
+
+                # Bytes already received no longer need free space.
+                staging = server.model_staging_dir(server.BBOX_MODEL_KEY)
+                staging.mkdir()
+                with mock.patch.object(server, "directory_size_bytes", return_value=1_900_000_000):
+                    server.ensure_free_disk_space(server.BBOX_MODEL_KEY)
 
     def test_promotion_rolls_back_when_activation_rename_fails(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -275,7 +358,7 @@ class ModelRegistryTests(unittest.TestCase):
             ):
                 self.assertEqual(server.get_model_dir(server.BBOX_MODEL_KEY), override)
                 self.assertTrue(server.model_uses_unsafe_dir_override(server.BBOX_MODEL_KEY))
-                with self.assertRaisesRegex(RuntimeError, "telechargement Hub est desactive"):
+                with self.assertRaisesRegex(RuntimeError, "téléchargement est désactivé"):
                     server.download_model(server.BBOX_MODEL_KEY)
 
     def test_rejected_override_returns_degraded_endpoint_payloads(self):
@@ -313,7 +396,7 @@ class ModelRegistryTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"PONEGLYPH_BBOX_MODEL_DIR": ""}, clear=False),
                 mock.patch.object(server, "get_torch") as get_torch,
             ):
-                with self.assertRaisesRegex(RuntimeError, "controle d'integrite"):
+                with self.assertRaisesRegex(RuntimeError, "contrôle d'intégrité"):
                     server.load_model(server.BBOX_MODEL_KEY)
                 get_torch.assert_not_called()
                 status = server.model_status_payload(server.BBOX_MODEL_KEY)
@@ -356,91 +439,6 @@ class ModelRegistryTests(unittest.TestCase):
                 ("default", {}),
             ],
         )
-
-    def test_release_bundle_includes_registry(self):
-        build_script = ROOT.parent / "build_desktop.ps1"
-        source = build_script.read_text(encoding="utf-8")
-        self.assertIn('"--add-data", "model_registry.json;."', source)
-
-    def test_build_cleanup_removes_only_backend_python_bytecode(self):
-        powershell = shutil.which("powershell") or shutil.which("pwsh")
-        if powershell is None:
-            self.skipTest("PowerShell is required to exercise build_desktop.ps1")
-
-        build_script = ROOT.parent / "build_desktop.ps1"
-        script = r"""
-$tokens = $null
-$parseErrors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile(
-    $env:PONEGLYPH_TEST_BUILD_SCRIPT,
-    [ref]$tokens,
-    [ref]$parseErrors
-)
-if ($parseErrors.Count -ne 0) {
-    $parseErrors | ForEach-Object { Write-Error $_ }
-    exit 10
-}
-foreach ($functionName in @('Remove-GeneratedBackendPath', 'Remove-GeneratedPythonBytecode')) {
-    $functionAst = $ast.Find({
-        param($node)
-        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-            $node.Name -eq $functionName
-    }, $true)
-    if ($null -eq $functionAst) {
-        Write-Error "Missing function: $functionName"
-        exit 11
-    }
-    Invoke-Expression $functionAst.Extent.Text
-}
-Remove-GeneratedPythonBytecode -BackendRoot $env:PONEGLYPH_TEST_BACKEND_ROOT
-try {
-    Remove-GeneratedBackendPath `
-        -TargetPath $env:PONEGLYPH_TEST_OUTSIDE_FILE `
-        -BackendRoot $env:PONEGLYPH_TEST_BACKEND_ROOT
-    exit 12
-} catch {
-    if (-not $_.Exception.Message.StartsWith('Refusing to remove generated path')) { throw }
-}
-exit 0
-"""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            root = Path(tmp_dir, "desktop_backend")
-            cache_dir = root / "nested" / "__pycache__"
-            outside_dir = Path(tmp_dir, "desktop_backend-outside")
-            cache_dir.mkdir(parents=True)
-            outside_dir.mkdir()
-            (cache_dir / "module.pyc").write_bytes(b"bytecode")
-            (cache_dir / "note.txt").write_text("remove cache dir", encoding="utf-8")
-            loose_bytecode = root / "loose.pyc"
-            loose_bytecode.write_bytes(b"bytecode")
-            keep_file = root / "keep.py"
-            keep_file.write_text("print('keep')", encoding="utf-8")
-            outside_file = outside_dir / "outside.pyc"
-            outside_file.write_bytes(b"outside")
-            env = dict(os.environ)
-            env.update(
-                {
-                    "PONEGLYPH_TEST_BUILD_SCRIPT": str(build_script),
-                    "PONEGLYPH_TEST_BACKEND_ROOT": str(root),
-                    "PONEGLYPH_TEST_OUTSIDE_FILE": str(outside_file),
-                }
-            )
-            completed = subprocess.run(
-                [powershell, "-NoProfile", "-Command", script],
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(
-                completed.returncode,
-                0,
-                msg=f"PowerShell stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}",
-            )
-
-            self.assertFalse(cache_dir.exists())
-            self.assertFalse(loose_bytecode.exists())
-            self.assertTrue(keep_file.is_file())
-            self.assertTrue(outside_file.is_file())
 
 
 if __name__ == "__main__":

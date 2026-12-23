@@ -100,98 +100,6 @@ class HybridFlashCache(Cache):
                 seqlens.fill_(length)
 
 
-def patch_gated_delta_decode(model) -> list[tuple[object, object, object]]:
-    from gated_delta_kernels import causal_conv1d_update, recurrent_gated_delta
-
-    patched = []
-
-    def triton_conv(
-        hidden_states,
-        conv_state,
-        weight,
-        bias=None,
-        activation=None,
-    ):
-        if (
-            hidden_states.shape[0] != 1
-            or hidden_states.shape[-1] != 1
-            or bias is not None
-            or activation not in {None, "silu"}
-        ):
-            from transformers.models.qwen3_5.modeling_qwen3_5 import (
-                torch_causal_conv1d_update,
-            )
-
-            return torch_causal_conv1d_update(
-                hidden_states,
-                conv_state,
-                weight,
-                bias=bias,
-                activation=activation,
-            )
-        return causal_conv1d_update(hidden_states, conv_state, weight)
-
-    def triton_recurrent(
-        query,
-        key,
-        value,
-        g,
-        beta,
-        initial_state,
-        output_final_state,
-        use_qk_l2norm_in_kernel=False,
-    ):
-        if (
-            query.shape[0:2] != (1, 1)
-            or initial_state is None
-            or not use_qk_l2norm_in_kernel
-        ):
-            from transformers.models.qwen3_5.modeling_qwen3_5 import (
-                torch_recurrent_gated_delta_rule,
-            )
-
-            return torch_recurrent_gated_delta_rule(
-                query,
-                key,
-                value,
-                g,
-                beta,
-                initial_state=initial_state,
-                output_final_state=output_final_state,
-                use_qk_l2norm_in_kernel=use_qk_l2norm_in_kernel,
-            )
-        output = recurrent_gated_delta(
-            query,
-            key,
-            value,
-            g,
-            beta,
-            initial_state,
-        )
-        return output, initial_state if output_final_state else None
-
-    for layer in model.model.language_model.layers:
-        if layer.layer_type != "linear_attention":
-            continue
-        linear_attn = layer.linear_attn
-        patched.append(
-            (
-                linear_attn,
-                linear_attn.causal_conv1d_update,
-                linear_attn.recurrent_gated_delta_rule,
-            )
-        )
-        linear_attn.causal_conv1d_update = triton_conv
-        linear_attn.recurrent_gated_delta_rule = triton_recurrent
-    return patched
-
-
-def restore_gated_delta_decode(patched) -> None:
-    for linear_attn, original_conv, original_recurrent in patched:
-        linear_attn.causal_conv1d_update = original_conv
-        linear_attn.recurrent_gated_delta_rule = original_recurrent
-
-
 def patch_fused_mlp_decode(model):
     patched = []
     original_forwards = {}
@@ -417,7 +325,6 @@ class HybridFlashGreedyEngine:
         eos_check_interval: int = 8,
         num_splits: int = 4,
         prefill_num_splits: int = 1,
-        use_delta_kernels: bool = True,
         use_fused_mlp: bool = True,
         use_cuda_graph: bool = True,
         compile_decode: bool = True,
@@ -438,7 +345,6 @@ class HybridFlashGreedyEngine:
         self.minimum_cache_len = max(0, minimum_cache_len)
         self.use_dynamic_prefill = use_dynamic_prefill
         self.patched_attentions = ([], {})
-        self.patched_delta = []
         self.patched_mlp = ([], {})
         try:
             self.patched_attentions = patch_qwen35_flash_kvcache(
@@ -446,15 +352,11 @@ class HybridFlashGreedyEngine:
                 num_splits=num_splits,
                 prefill_num_splits=prefill_num_splits,
             )
-            self.patched_delta = (
-                patch_gated_delta_decode(model) if use_delta_kernels else []
-            )
             self.patched_mlp = (
                 patch_fused_mlp_decode(model) if use_fused_mlp else ([], {})
             )
         except Exception:
             restore_fused_mlp_decode(self.patched_mlp)
-            restore_gated_delta_decode(self.patched_delta)
             restore_qwen35_attention(self.patched_attentions)
             raise
         self.cache = None
@@ -474,10 +376,8 @@ class HybridFlashGreedyEngine:
         if self.restored:
             return
         restore_qwen35_attention(self.patched_attentions)
-        restore_gated_delta_decode(self.patched_delta)
         restore_fused_mlp_decode(self.patched_mlp)
         self.patched_attentions = ([], {})
-        self.patched_delta = []
         self.patched_mlp = ([], {})
         self.restored = True
 

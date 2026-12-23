@@ -44,7 +44,7 @@ def main():
         raise ValueError("Requested count exceeds available examples")
     items = [items[round(i * (len(items) - 1) / max(1, args.count - 1))] for i in range(args.count)]
 
-    with TestClient(server.app) as client:
+    with TestClient(server.app, base_url="http://127.0.0.1") as client:
         load = client.post("/model/load", params={"model_key": "surya"})
         load.raise_for_status()
         status = load.json()

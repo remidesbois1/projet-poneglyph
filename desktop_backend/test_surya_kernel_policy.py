@@ -1,15 +1,19 @@
-"""Compatibility checks for optional Surya GPU kernels."""
+"""Compatibility checks for optional Surya GPU kernels. Skipped without the real libraries."""
 
+import importlib.util
 import types
 import unittest
 from unittest.mock import patch
 
-import torch
-from transformers.models.qwen3_5 import modeling_qwen3_5 as qwen
+HAS_RUNTIME = all(importlib.util.find_spec(name) for name in ("torch", "transformers"))
+if HAS_RUNTIME:
+    import torch
+    from transformers.models.qwen3_5 import modeling_qwen3_5 as qwen
 
-import local_ocr_server as server
+    import local_ocr_server as server
 
 
+@unittest.skipUnless(HAS_RUNTIME, "needs torch and transformers")
 class SuryaKernelPolicyTests(unittest.TestCase):
     def test_cpu_and_bbox_never_instantiate_cuda_only_kernels(self):
         names = ("FusedRMSNormGated", "chunk_gated_delta_rule", "fused_recurrent_gated_delta_rule")
