@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const test = require('node:test');
 const { IDS, NEW_MIGRATIONS, as, createDatabase, readSql, rpc, seedAccounts, seedCatalogue } = require('./helpers/database');
 
@@ -90,5 +91,44 @@ test('two addresses with the same prefix can both sign up, with a username that 
     const { rows } = await db.query('select username, role from public.profiles where id in ($1, $2)', [IDS.user, IDS.modo]);
     assert.equal(new Set(rows.map((row) => row.username)).size, 2);
     assert.ok(rows.every((row) => row.role === 'User' && !row.username.includes('contact')));
+  } finally { await db.close(); }
+});
+
+test('a chapter or a volume can be deleted with its OCR batches, unless one is being worked on', async () => {
+  const db = await createDatabase();
+  try {
+    await seedAccounts(db);
+    await seedCatalogue(db);
+    const addBatch = async (chapter, sourcePage, bubble) => {
+      const [job, page, region, task, attempt] = Array.from({ length: 5 }, () => crypto.randomUUID());
+      const add = (table, columns, values) => db.query(`insert into public.ocr_batch_${table}(${columns}) values (${values.map((_, index) => `$${index + 1}`).join(', ')})`, values);
+      await add('jobs', 'id, chapter_id, created_by, operation_key, request_hash, status, payload', [job, chapter, IDS.admin, job, 'h', 'running', '{}']);
+      await add('pages', 'id, job_id, source_page_id, image_ref, baseline, baseline_status, payload', [page, job, sourcePage, 'r2://x', '[]', 'not_started', '{}']);
+      await add('regions', 'id, job_id, page_id, payload', [region, job, page, '{}']);
+      await add('tasks', 'id, job_id, page_id, region_id, payload', [task, job, page, region, '{"identity":"t"}']);
+      await add('attempts', 'id, job_id, page_id, region_id, task_id, payload', [attempt, job, page, region, task, '{"attempt":1}']);
+      await add('predictions', 'id, job_id, page_id, region_id, task_id, attempt_id, payload', [crypto.randomUUID(), job, page, region, task, attempt, '{}']);
+      await add('decisions', 'id, job_id, page_id, region_id, payload', [crypto.randomUUID(), job, page, region, '{}']);
+      await add('events', 'job_id, operation_key, request_hash, actor_id, event_type, revision', [job, crypto.randomUUID(), 'h', IDS.admin, 'apply', 1]);
+      await add('publications', 'job_id, page_id, region_id, bubble_id, provenance', [job, page, region, bubble, 'confirmed']);
+      return job;
+    };
+    const bubble = await addBubble(db, 1, 'Publiée', { status: 'Validé' });
+    const active = await addBatch(1, 1, bubble);
+    await addBatch(2, 3, await addBubble(db, 3, 'Autre'));
+    const remaining = async () => (await db.query(`select ${['jobs', 'pages', 'regions', 'tasks', 'attempts', 'predictions', 'decisions', 'events', 'publications']
+      .map((table) => `(select count(*)::int from public.ocr_batch_${table}) as ${table}`).join(', ')}`)).rows[0];
+
+    await db.query("update public.ocr_batch_jobs set lease_owner = id, lease_until = now() + interval '1 minute' where id = $1", [active]);
+    await assert.rejects(as(db, 'service_role', null, 'delete from public.chapitres where id = 1'), { code: '23503' });
+    assert.equal((await db.query('select 1 from public.pages where id_chapitre = 1')).rows.length, 2, 'nothing is half deleted');
+
+    await db.query("update public.ocr_batch_jobs set lease_until = now() - interval '1 second' where id = $1", [active]);
+    await as(db, 'service_role', null, 'delete from public.chapitres where id = 1');
+    assert.ok(Object.values(await remaining()).every((count) => count === 1), 'the other chapter keeps its batch');
+    assert.equal((await db.query("select 1 from public.bubble_history where action = 'delete' and bubble_id = $1", [bubble])).rows.length, 1);
+
+    await as(db, 'service_role', null, 'delete from public.tomes where id = 2');
+    assert.ok(Object.values(await remaining()).every((count) => count === 0));
   } finally { await db.close(); }
 });

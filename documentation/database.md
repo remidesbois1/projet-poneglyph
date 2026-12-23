@@ -124,6 +124,10 @@ Déployer d’abord l’API et le frontend, puis exécuter dans cet ordre :
 
 Le test `migrationsDatabase.test.js` part de l’état de la production, applique cette liste et vérifie que le résultat est identique à une base neuve.
 
+## Supprimer un chapitre ou un tome
+
+Ses pages, ses bulles et ses lots OCR partent avec lui. L’historique et les audits des bulles restent. La base refuse tant qu’un lot OCR est ouvert dans un navigateur (jusqu’à 90 secondes après sa fermeture).
+
 ## Supprimer un compte
 
 Supprimer un contributeur depuis le tableau de bord échoue : ses bulles le référencent. Utiliser la fonction prévue :

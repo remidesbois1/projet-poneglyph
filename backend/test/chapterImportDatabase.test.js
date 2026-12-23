@@ -14,6 +14,7 @@ test('an archive becomes a chapter through the real queue functions, on producti
     await assert.rejects(begin(IDS.modo), { code: '42501' });
     const job = await begin(IDS.admin);
     assert.equal((await begin(IDS.admin)).id, job.id, 'a retry returns the same job');
+    assert.equal(new Date(job.expires_at) - new Date(job.created_at), 3_600_000, 'an interrupted upload frees its chapter after one hour');
 
     await rpc(db, 'queue_chapter_import', { p_job_id: job.id, p_actor_id: IDS.admin });
     assert.equal((await rpc(db, 'claim_chapter_import', { p_worker_id: 'worker-1' })).id, job.id);

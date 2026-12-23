@@ -230,14 +230,57 @@ begin
   end if;
 end $$;
 
--- 6. Privileges of the new functions ---------------------------------------------
-revoke all on function public.log_bubble_deletion(), public.handle_new_user(),
+-- 6. Chapters can be deleted and imported again -------------------------------------
+-- An OCR batch goes with its chapter: without it, its evidence describes nothing.
+-- The history and the Admin audits stay.
+alter table public.ocr_batch_jobs
+  drop constraint if exists ocr_batch_jobs_chapter_id_fkey,
+  add constraint ocr_batch_jobs_chapter_id_fkey
+    foreign key (chapter_id) references public.chapitres(id) on delete cascade;
+alter table public.ocr_batch_pages
+  drop constraint if exists ocr_batch_pages_source_page_id_fkey,
+  add constraint ocr_batch_pages_source_page_id_fkey
+    foreign key (source_page_id) references public.pages(id) on delete cascade;
+alter table public.ocr_batch_publications
+  drop constraint if exists ocr_batch_publications_job_id_page_id_fkey,
+  add constraint ocr_batch_publications_job_id_page_id_fkey
+    foreign key (job_id, page_id) references public.ocr_batch_pages(job_id, id) on delete cascade;
+
+-- A batch open in a browser holds a lease of 90 seconds. Same code as the former
+-- foreign key: the API already answers 409.
+create or replace function public.guard_active_ocr_batch()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+begin
+  if old.status = 'running' and old.lease_until > clock_timestamp() then
+    raise exception using errcode = '23503', message = 'Un lot OCR est en cours sur ce chapitre.';
+  end if;
+  return old;
+end;
+$$;
+drop trigger if exists guard_active_ocr_batch on public.ocr_batch_jobs;
+create trigger guard_active_ocr_batch before delete on public.ocr_batch_jobs
+  for each row execute function public.guard_active_ocr_batch();
+
+-- 'receiving' only lasts for the copy to R2. An interrupted one blocked its chapter for
+-- 24 hours.
+do $$
+begin
+  if to_regclass('public.chapter_import_jobs') is not null then
+    alter table public.chapter_import_jobs alter column expires_at set default (now() + interval '1 hour');
+  end if;
+end $$;
+
+-- 7. Privileges of the new functions ---------------------------------------------
+revoke all on function public.log_bubble_deletion(), public.handle_new_user(), public.guard_active_ocr_batch(),
   public.delete_editable_bubble(uuid, bigint), public.delete_page_bubbles(uuid, bigint[])
   from public, anon, authenticated;
 grant execute on function public.delete_editable_bubble(uuid, bigint), public.delete_page_bubbles(uuid, bigint[])
   to service_role;
 
--- 7. Register of applied migrations ----------------------------------------------
+-- 8. Register of applied migrations ----------------------------------------------
 create table if not exists public.schema_migrations (
   filename text primary key,
   applied_at timestamptz not null default now(),
