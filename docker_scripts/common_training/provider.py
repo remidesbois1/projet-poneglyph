@@ -51,13 +51,24 @@ class RunPodTrainingProvider(TrainingProviderHooks):
             time.sleep(delay)
 
         print(f"Terminating RunPod pod: {pod_id}", flush=True)
-        url = f"https://api.runpod.io/graphql?api_key={api_key}"
         query = f'mutation {{ podTerminate(input: {{podId: "{pod_id}"}}) }}'
         try:
-            response = requests.post(url, json={"query": query}, timeout=30)
-            print(f"RunPod termination response: {response.text}", flush=True)
-        except Exception as exc:
-            print(f"RunPod termination failed: {exc}", flush=True)
+            response = requests.post(
+                "https://api.runpod.io/graphql",
+                json={"query": query},
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=30,
+            )
+            response.raise_for_status()
+            # GraphQL reports refusals with HTTP 200.
+            failure = "GraphQL error" if response.json().get("errors") else None
+        except (requests.RequestException, ValueError) as exc:
+            # The message may quote the request; its type is enough to act on.
+            failure = type(exc).__name__
+        if failure:
+            print(f"RUNPOD POD {pod_id} IS STILL RUNNING AND BILLED ({failure}): stop it in the console.", flush=True)
+        else:
+            print("RunPod pod terminated.", flush=True)
 
     def on_error(self, error_message: str) -> None:
         super().on_error(error_message)

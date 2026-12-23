@@ -1,0 +1,11 @@
+# CPU tests of the ML pipelines: `python docker_scripts/run_cpu_tests.py`
+boto3
+numpy
+onnxruntime
+pillow
+pytest
+python-dotenv
+requests
+scipy
+supabase
+tqdm

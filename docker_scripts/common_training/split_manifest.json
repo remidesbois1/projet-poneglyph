@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "seed": 42,
+  "val_share": 0.15,
+  "test_share": 0.15,
+  "tomes": {
+    "kaguya-sama:1": "blind",
+    "one-piece:1": "train",
+    "one-piece:10": "val",
+    "one-piece:11": "train",
+    "one-piece:12": "blind",
+    "one-piece:13": "blind",
+    "one-piece:2": "train",
+    "one-piece:3": "val",
+    "one-piece:4": "train",
+    "one-piece:5": "train",
+    "one-piece:6": "test",
+    "one-piece:7": "train",
+    "one-piece:8": "train",
+    "one-piece:9": "test"
+  },
+  "sha256": "5e8defc03a453e3021586908b18029beb292c9bb7e9cb24507d273548e89b3ad"
+}

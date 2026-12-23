@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -48,3 +49,15 @@ def standard_pipeline_summary(
     if error_message:
         summary["error_message"] = error_message
     return summary
+
+
+def source_revision() -> str:
+    """Git commit of the training code; docker_guard passes it to the image."""
+    if revision := os.getenv("PONEGLYPH_GIT_SHA"):
+        return revision
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"

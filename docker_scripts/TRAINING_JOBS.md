@@ -14,15 +14,7 @@ You can verify the migration from the backend package:
 
 ```powershell
 cd backend
-npm run training:schema -- --check
+npm run db:check
 ```
 
-To apply it through the Supabase Management API, provide a personal access token with database write access:
-
-```powershell
-cd backend
-$env:SUPABASE_ACCESS_TOKEN="..."
-npm run training:schema
-```
-
-The training helpers in `common_training` use `training_jobs` and `model_versions` to persist job state and generated model-version metadata. Each pipeline records the provider it runs on (`local` or `runpod`), read from the `TRAINING_PROVIDER` environment variable.
+The training helpers in `common_training` update the matching `training_jobs` row. Model versions are not recorded there: `packages/shared/src/model-registry.json` is the reference. Each pipeline records the provider it runs on (`local` or `runpod`), read from the `TRAINING_PROVIDER` environment variable.

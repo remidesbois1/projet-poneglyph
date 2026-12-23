@@ -168,3 +168,12 @@ def download_pages(pages, download_workers=16, timeout_seconds=45):
 
 
 
+
+
+def iter_pages(pages, chunk=64, download_workers=16, timeout_seconds=45):
+    """Yield (page_id, image) in order, with at most `chunk` pages in memory."""
+    ids = list(pages)
+    for start in range(0, len(ids), chunk):
+        images = download_pages({page_id: pages[page_id] for page_id in ids[start:start + chunk]}, download_workers, timeout_seconds)
+        for page_id in ids[start:start + chunk]:
+            yield page_id, images.pop(page_id)
