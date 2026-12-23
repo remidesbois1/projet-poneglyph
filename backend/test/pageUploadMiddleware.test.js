@@ -5,7 +5,7 @@ const express = require('express');
 const multer = require('multer');
 const { createPageUploadMiddleware } = require('../src/routes/pageUploadMiddleware');
 
-test('page upload accepts the two required parts and rejects extra fields or files', async () => {
+test('page upload accepts its parts and rejects extra fields or files', async () => {
   const app = express();
   app.post('/upload', createPageUploadMiddleware(multer.memoryStorage()), (req, res) => {
     res.json({ key: req.body.key, content: req.file?.buffer.toString() });
@@ -29,6 +29,7 @@ test('page upload accepts the two required parts and rejects extra fields or fil
       const form = new FormData();
       form.append('file', image, 'page.webp');
       form.append('key', 'tome-1/chapitre-1/1.webp');
+      form.append('import_id', '3f0c1c52-7f0e-4c0e-9d59-0f7c1f2a6b11');
       if (extra === 'field') form.append('extra', 'unexpected');
       else form.append('file', image, 'second.webp');
       const response = await fetch(url, { method: 'POST', body: form });
