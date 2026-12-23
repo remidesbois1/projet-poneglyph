@@ -1,3 +1,5 @@
+const { VALIDATED_BUBBLE_STATUS } = require('./publicMedia');
+
 function normalizeText(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
@@ -28,10 +30,7 @@ function buildPageEmbeddingText(pageOrDescription) {
   const bubbles = pageOrDescription?.bulles;
   if (Array.isArray(bubbles)) {
     const bubbleText = bubbles
-      .filter((bubble) => {
-        const status = normalizeText(bubble.statut).toLowerCase();
-        return bubble.texte_propose && (!status || ['validated', 'valid', 'valide', 'validée', 'validee'].includes(status));
-      })
+      .filter((bubble) => bubble.texte_propose && bubble.statut === VALIDATED_BUBBLE_STATUS)
       .map((bubble) => bubble.texte_propose)
       .join(' ');
     if (bubbleText) parts.push(`Dialogues: ${bubbleText}`);

@@ -32,7 +32,7 @@ const {
   getPrivatePagesBucketName,
   normalizePageStorageKey,
 } = require('../utils/pageStorage');
-const { getPageImagePath } = require('../utils/publicMedia');
+const { getPageImagePath, VALIDATED_BUBBLE_STATUS } = require('../utils/publicMedia');
 const { isPageImageValidationError, preparePageUpload } = require('../services/pageUpload');
 const { chapterUploadBodySchema, validateRequest } = require('../validation/requestSchemas');
 const {
@@ -791,7 +791,7 @@ router.post('/ai-models/trigger-backfill', authMiddleware, roleCheck(['Admin']),
 
         if (page.bulles && page.bulles.length > 0) {
           const texts = page.bulles
-            .filter(b => b.statut === 'validated' && b.texte_propose)
+            .filter(b => b.statut === VALIDATED_BUBBLE_STATUS && b.texte_propose)
             .map(b => b.texte_propose)
             .join(' ');
           if (texts) contentToEmbed += texts;
@@ -870,7 +870,7 @@ router.post('/ai-models/trigger-backfill-voyage', authMiddleware, roleCheck(['Ad
 
         if (page.bulles && page.bulles.length > 0) {
           const texts = page.bulles
-            .filter(b => b.statut === 'validated' && b.texte_propose)
+            .filter(b => b.statut === VALIDATED_BUBBLE_STATUS && b.texte_propose)
             .map(b => b.texte_propose)
             .join(' ');
           if (texts) contentToEmbed += texts;

@@ -12,7 +12,7 @@ function setup() {
   let written;
   const page = {
     id: 123, url_image: 'r2://private-pages/one-piece/123.png',
-    bulles: [{ texte_propose: 'Texte non validé', statut: 'pending', order: 1 }, { texte_propose: 'Second dialogue', statut: 'validated', order: 3 }, { texte_propose: 'Premier dialogue', statut: 'validated', order: 2 }],
+    bulles: [{ texte_propose: 'Texte non validé', statut: 'Proposé', order: 1 }, { texte_propose: 'Second dialogue', statut: 'Validé', order: 3 }, { texte_propose: 'Premier dialogue', statut: 'Validé', order: 2 }],
   };
   const db = {
     from(table) {
