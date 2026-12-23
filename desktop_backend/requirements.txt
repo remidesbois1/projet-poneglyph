@@ -4,7 +4,7 @@ torch==2.10.0
 torchvision==0.25.0
 accelerate==1.13.0
 huggingface_hub==1.13.0
-Pillow==12.2.0
+Pillow==13.0.0
 pydantic==2.12.5
 transformers==5.7.0
 kernels==0.12.3
