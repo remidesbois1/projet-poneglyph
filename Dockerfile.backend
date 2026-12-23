@@ -19,7 +19,7 @@ RUN npm ci \
     --os=linux \
     --cpu=x64 \
     --libc=glibc \
-    sharp@0.34.5 \
+    sharp@0.35.6 \
     && node -e "require('sharp'); console.log('sharp linux-x64 OK')"
 
 
