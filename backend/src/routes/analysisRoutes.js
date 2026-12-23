@@ -1,25 +1,14 @@
 const express = require('express');
 const router = express.Router();
-const { authMiddleware } = require('../middleware/auth');
-
-
-const fs = require('fs');
-const path = require('path');
-
+const { authMiddleware, roleCheck } = require('../middleware/auth');
 const { supabaseAdmin } = require('../config/supabaseClient');
-
-
-
 const { generateVoyageEmbedding } = require('../utils/voyageClient');
-
-
-
 const { generateGeminiEmbedding } = require('../utils/geminiClient');
 const { generateF2llmEmbedding } = require('../utils/f2llmClient');
 const { buildPageEmbeddingText } = require('../utils/pageEmbeddingText');
 
-router.post('/page-description', authMiddleware, async (req, res) => {
-    const { id_page, description, embedding_voyage, embedding_gemini, embedding_f2llm } = req.body;
+router.post('/page-description', authMiddleware, roleCheck(['Admin', 'Modo']), async (req, res) => {
+    const { id_page, description } = req.body;
 
     if (!id_page || !description) {
         return res.status(400).json({ error: 'Données manquantes (id_page ou description).' });
@@ -39,65 +28,51 @@ router.post('/page-description', authMiddleware, async (req, res) => {
             return res.status(400).json({ error: "Description must be a valid JSON object." });
         }
 
-        let finalDescStr = typeof description === 'string' ? description : JSON.stringify(description);
+        const { data: pageData, error: pageError } = await supabaseAdmin
+            .from('pages')
+            .select('url_image, bulles(texte_propose, statut, order)')
+            .eq('id', id_page)
+            .maybeSingle();
+        if (pageError) throw pageError;
+        if (!pageData) return res.status(404).json({ error: 'Page introuvable.' });
 
-        let voyageEmb = embedding_voyage || null;
-        let geminiEmb = embedding_gemini || null;
-        let f2llmEmb = embedding_f2llm || null;
-
-        if (!voyageEmb || !geminiEmb || !f2llmEmb) {
-            const { data: pageData } = await supabaseAdmin
-                .from('pages')
-                .select('url_image, bulles(texte_propose, statut)')
-                .eq('id', id_page)
-                .single();
-            const pageImageUrl = pageData?.url_image || null;
-
-            let contentToEmbed = jsonDesc.content || '';
-            if (jsonDesc.metadata?.characters) {
-                contentToEmbed += ' ' + jsonDesc.metadata.characters.join(' ');
-            }
-            contentToEmbed = contentToEmbed.trim();
-
-            if (contentToEmbed.length > 0) {
-                const promises = [];
-
-                if (!voyageEmb) {
-                    promises.push(generateVoyageEmbedding(contentToEmbed, "document")
-                        .then(emb => voyageEmb = emb)
-                        .catch(e => console.error("Erreur Voyage embedding:", e.message)));
+        const embeddingText = buildPageEmbeddingText({
+            description: jsonDesc,
+            bulles: [...(pageData.bulles || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+        });
+        const generators = {
+            embedding_voyage: () => generateVoyageEmbedding(embeddingText, 'document'),
+            embedding_gemini: () => generateGeminiEmbedding(embeddingText, 'RETRIEVAL_DOCUMENT', pageData.url_image || null),
+            embedding_f2llm: () => generateF2llmEmbedding(embeddingText, 'document'),
+        };
+        // A failed provider keeps the previous vector: a null would drop the page from that search engine.
+        const vectors = {};
+        const missingEmbeddings = [];
+        if (embeddingText) {
+            await Promise.all(Object.entries(generators).map(async ([column, generate]) => {
+                try {
+                    vectors[column] = await generate();
+                } catch (e) {
+                    missingEmbeddings.push(column);
+                    console.error(`Erreur ${column}:`, e.message);
                 }
-
-                if (!geminiEmb) {
-                    promises.push(generateGeminiEmbedding(contentToEmbed, "RETRIEVAL_DOCUMENT", pageImageUrl)
-                        .then(emb => geminiEmb = emb)
-                        .catch(e => console.error("Erreur Gemini embedding:", e.message)));
-                }
-
-                if (!f2llmEmb) {
-                    const f2llmText = buildPageEmbeddingText({ description: jsonDesc, bulles: pageData?.bulles || [] });
-                    promises.push(generateF2llmEmbedding(f2llmText, "document")
-                        .then(emb => f2llmEmb = emb)
-                        .catch(e => console.error("Erreur F2LLM embedding:", e.message)));
-                }
-
-                await Promise.all(promises);
-            }
+            }));
         }
 
         const { error } = await supabaseAdmin
             .from('pages')
-            .update({
-                description: finalDescStr,
-                embedding_voyage: voyageEmb,
-                embedding_gemini: geminiEmb,
-                embedding_f2llm: f2llmEmb
-            })
+            .update({ description: jsonDesc, ...vectors })
             .eq('id', id_page);
 
         if (error) throw error;
 
-        res.status(200).json({ success: true, message: "Description et vecteurs mis à jour." });
+        res.status(200).json({
+            success: true,
+            message: missingEmbeddings.length
+                ? 'Description enregistrée. Certains vecteurs n’ont pas pu être recalculés.'
+                : 'Description et vecteurs mis à jour.',
+            missing_embeddings: missingEmbeddings,
+        });
 
     } catch (error) {
         console.error("Erreur sauvegarde description:", error);
