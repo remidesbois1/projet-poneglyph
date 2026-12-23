@@ -24,7 +24,6 @@ echo Dataset: %DATASET_DIR%
 echo.
 
 docker run --rm --gpus all --shm-size=2g ^
-    -v "%cd%:/app" ^
     -v "%cd%/runs:/app/runs" ^
     -v "%DATASET_DIR%:/app/dataset:ro" ^
     bubble-line-detector-train ^

@@ -1,6 +1,4 @@
-runs/
-*.pt
-*.onnx
-*.engine
-dataset.docker.yaml
-__pycache__/
+# Allow-list: crops, annotations, runs and weights stay out of the image.
+**
+!*.py
+!requirements*.txt

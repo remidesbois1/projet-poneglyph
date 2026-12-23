@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poneglyph · Annotateur de Lignes de Bulles</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="ort.all.min.js"></script>
+</head>
+<body>
+  <div id="app" class="app-layout">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="brand">
+          <div class="brand-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              <line x1="8" y1="9" x2="16" y2="9"></line>
+              <line x1="8" y1="13" x2="13" y2="13"></line>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">Poneglyph</span>
+            <span class="brand-sub">Bubble Line Annotator</span>
+          </div>
+          <span class="badge-version">v1.0</span>
+        </div>
+
+        <div class="dataset-pill" id="datasetSourceBadge" title="Dossier source des bulles">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span id="datasetSourceText">Dataset One Piece</span>
+        </div>
+      </div>
+
+      <!-- Global Progress -->
+      <div class="header-center">
+        <div class="progress-container">
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="globalProgressBar" style="width: 0%"></div>
+          </div>
+          <div class="progress-stats">
+            <span class="stat-item stat-validated" title="Bulles validées">
+              <span class="stat-dot dot-green"></span>
+              <span id="statValidated">0</span> validées
+            </span>
+            <span class="stat-item stat-auto" title="Lignes auto-détectées à vérifier">
+              <span class="stat-dot dot-blue"></span>
+              <span id="statAuto">0</span> auto
+            </span>
+            <span class="stat-item stat-empty" title="Bulles marquées vides / sans texte">
+              <span class="stat-dot dot-gray"></span>
+              <span id="statEmpty">0</span> vides
+            </span>
+            <span class="stat-item stat-total">
+              <span id="statProgressPct">0%</span> (<span id="statCurrentCount">0</span>/<span id="statTotalCount">0</span>)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Header Actions -->
+      <div class="header-right">
+        <button class="btn btn-secondary btn-sm" id="btnOpenFolderModal" title="Changer de dossier d'images">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+          <span>Dossier</span>
+        </button>
+
+        <button class="btn btn-secondary btn-sm" id="btnOpenSyncModal" title="Synchroniser depuis Supabase">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path></svg>
+          <span>Sync</span>
+        </button>
+
+        <button class="btn btn-secondary btn-sm" id="btnOpenAiSettings" title="Paramètres du modèle IA">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>IA YOLO</span>
+        </button>
+
+        <button class="btn btn-primary btn-sm btn-export" id="btnOpenExportModal" title="Exporter au format YOLO">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Exporter YOLO</span>
+        </button>
+
+        <button class="btn-icon" id="btnHelp" title="Raccourcis clavier (?)">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Sidebar: Bubble List -->
+      <aside class="sidebar-left" id="sidebarLeft">
+        <div class="sidebar-header">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="searchInput" placeholder="Rechercher (ID, texte, page)..." autocomplete="off" />
+            <button class="btn-clear-search hidden" id="btnClearSearch">&times;</button>
+          </div>
+
+          <div class="filter-tabs">
+            <button class="tab-btn active" data-filter="all">Toutes</button>
+            <button class="tab-btn" data-filter="unannotated">À faire</button>
+            <button class="tab-btn" data-filter="auto">Auto</button>
+            <button class="tab-btn" data-filter="validated">Validées</button>
+            <button class="tab-btn" data-filter="empty">Vides</button>
+          </div>
+        </div>
+
+        <div class="bubble-list" id="bubbleList">
+          <!-- Filled dynamically by JavaScript -->
+          <div class="list-loading">Chargement des bulles...</div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="page-controls">
+            <button class="btn-icon btn-sm" id="btnPrevListPage" title="Page précédente">&lsaquo;</button>
+            <span id="pageInfoText">1 / 1</span>
+            <button class="btn-icon btn-sm" id="btnNextListPage" title="Page suivante">&rsaquo;</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center Stage: Annotation Studio -->
+      <main class="studio">
+        <!-- Studio Toolbar -->
+        <div class="studio-toolbar">
+          <div class="toolbar-left">
+            <div class="bubble-nav">
+              <button class="btn btn-secondary btn-sm" id="btnPrevBubble" title="Bulle précédente (Q ou &larr;)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                <span>Préc (Q)</span>
+              </button>
+              <div class="bubble-title-group">
+                <span class="bubble-id-label" id="currentBubbleId">Bulle #---</span>
+                <span class="bubble-meta-pill" id="currentBubbleMeta">--- &times; --- px</span>
+                <span class="split-pill" id="currentBubbleSplit">train</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btnNextBubble" title="Bulle suivante (D ou &rarr;)">
+                <span>Suiv (D)</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- The Core Auto-Annotate Button -->
+          <div class="toolbar-center">
+            <button class="btn btn-accent btn-auto-annotate" id="btnAutoAnnotate" title="Détecter automatiquement les lignes avec le modèle YOLO (Touche A ou Espace)">
+              <div class="btn-glow"></div>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+              <span>Annoter automatiquement</span>
+              <kbd class="kbd-hint">A</kbd>
+            </button>
+          </div>
+
+          <div class="toolbar-right">
+            <div class="status-actions">
+              <button class="btn btn-success btn-sm" id="btnMarkValidated" title="Confirmer et valider cette bulle (V)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                <span>Valider (V)</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btnMarkEmpty" title="Marquer cette bulle comme vide / sans texte (X)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+                <span>Vide (X)</span>
+              </button>
+            </div>
+
+            <div class="divider-v"></div>
+
+            <div class="history-controls">
+              <button class="btn-icon btn-sm" id="btnUndo" title="Annuler (Ctrl+Z)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
+              </button>
+              <button class="btn-icon btn-sm" id="btnRedo" title="Rétablir (Ctrl+Y)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"></path><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path></svg>
+              </button>
+            </div>
+
+            <div class="divider-v"></div>
+
+            <div class="zoom-controls">
+              <button class="btn-icon btn-sm" id="btnZoomOut" title="Zoom arrière (-)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+              <button class="btn-zoom-value" id="btnZoomReset" title="Réinitialiser zoom (100%)">100%</button>
+              <button class="btn-icon btn-sm" id="btnZoomIn" title="Zoom avant (+)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+              <button class="btn-icon btn-sm" id="btnZoomFit" title="Adapter à l'écran (F)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas Container -->
+        <div class="canvas-viewport" id="canvasViewport">
+          <div class="canvas-transform-wrapper" id="canvasTransformWrapper">
+            <canvas id="mainCanvas"></canvas>
+            <div id="selectionHud" class="selection-hud hidden">
+              <span id="hudCoords">x: 0, y: 0, w: 0, h: 0</span>
+            </div>
+          </div>
+
+          <!-- Empty Overlay when no lines -->
+          <div class="canvas-empty-hint" id="canvasEmptyHint">
+            <div class="hint-pill">
+              <span class="hint-icon">💡</span>
+              <span>Rien n'est pré-fait : cliquez sur <strong>Annoter automatiquement (A)</strong> ou <strong>dessinez une boîte</strong> à la souris.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Studio Bottom Bar: Transcript & Stitched PP-OCRv6 Preview -->
+        <div class="studio-bottom">
+          <!-- Transcript Section -->
+          <div class="bottom-section transcript-section">
+            <div class="section-label">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+              <span>Texte cible de la bulle</span>
+            </div>
+            <div class="transcript-display" id="transcriptText">Aucun texte cible associé.</div>
+          </div>
+
+          <!-- Live Stitched OCR Preview Section -->
+          <div class="bottom-section stitched-section">
+            <div class="section-label">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+              <span>Prévisualisation crop reconstitué PP-OCRv6 (stitching des lignes de gauche à droite)</span>
+            </div>
+            <div class="stitched-preview-container" id="stitchedContainer">
+              <canvas id="stitchedCanvas" height="40"></canvas>
+              <span class="stitched-placeholder" id="stitchedPlaceholder">Dessinez ou détectez des lignes pour voir le crop horizontal</span>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right Sidebar: Line Manager -->
+      <aside class="sidebar-right">
+        <div class="sidebar-header">
+          <div class="panel-title-row">
+            <span class="panel-title">Lignes de texte</span>
+            <span class="badge-count" id="linesCountBadge">0 ligne</span>
+          </div>
+
+          <!-- Line Tools -->
+          <div class="line-tools-grid">
+            <button class="btn btn-secondary btn-xs" id="btnSortReadingOrder" title="Trier les lignes de haut en bas (T)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M7 12h10"></path><path d="M10 18h4"></path></svg>
+              <span>Trier (T)</span>
+            </button>
+
+            <button class="btn btn-secondary btn-xs" id="btnSplitSelectedLine" title="Scinder la ligne sélectionnée horizontalement en deux (S)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg>
+              <span>Scinder (S)</span>
+            </button>
+
+            <button class="btn btn-secondary btn-xs" id="btnMergeSelectedLines" title="Fusionner les lignes sélectionnées (M)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+              <span>Fusion (M)</span>
+            </button>
+
+            <button class="btn btn-danger-soft btn-xs" id="btnClearAllLines" title="Tout effacer sur cette bulle (C)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+              <span>Effacer (C)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lines Card List -->
+        <div class="line-cards-list" id="lineCardsList">
+          <div class="empty-lines-state">
+            <span class="empty-icon">📏</span>
+            <span class="empty-title">Aucune ligne annotée</span>
+            <span class="empty-desc">Tracez un rectangle à la souris sur le texte ou cliquez sur "Annoter automatiquement".</span>
+          </div>
+        </div>
+
+        <!-- Right Sidebar Footer: Quick Tips -->
+        <div class="sidebar-footer tips-footer">
+          <div class="tip-row"><kbd>A</kbd> <span>Auto-annoter</span></div>
+          <div class="tip-row"><kbd>D</kbd> / <kbd>Q</kbd> <span>Suivante / Précédente</span></div>
+          <div class="tip-row"><kbd>Suppr</kbd> <span>Supprimer ligne</span></div>
+          <div class="tip-row"><kbd>Espace + Glisser</kbd> <span>Panoramique</span></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden">
+      <span id="toastIcon">✨</span>
+      <span id="toastMsg">Message</span>
+    </div>
+
+    <!-- AI Settings Modal -->
+    <div id="modalAiSettings" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Paramètres du modèle YOLO26n</h3>
+          <button class="btn-close-modal" data-close="modalAiSettings">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="settingConf">Seuil de confiance minimum : <strong id="lblConfVal">0.20</strong></label>
+            <input type="range" id="settingConf" min="0.05" max="0.80" step="0.05" value="0.20" />
+            <small class="form-help">Plus le seuil est bas, plus le modèle détectera de lignes faibles (mots courts, petites polices).</small>
+          </div>
+
+          <div class="form-group">
+            <label for="settingIou">Seuil NMS (Déduplication IoU) : <strong id="lblIouVal">0.75</strong></label>
+            <input type="range" id="settingIou" min="0.30" max="0.95" step="0.05" value="0.75" />
+            <small class="form-help">Fusionne les boîtes qui se chevauchent au-delà de ce ratio.</small>
+          </div>
+
+          <div class="form-group">
+            <label for="settingPad">Marge de sécurité (Padding en px) : <strong id="lblPadVal">2 px</strong></label>
+            <input type="range" id="settingPad" min="0" max="8" step="1" value="2" />
+            <small class="form-help">Étend légèrement les boîtes détectées pour éviter de couper les lettres ascendantes/descendantes.</small>
+          </div>
+
+          <div class="form-group-checkbox">
+            <input type="checkbox" id="settingRetryLowConf" checked />
+            <label for="settingRetryLowConf">Réessayer automatiquement avec seuil bas (0.08) si 0 ligne détectée</label>
+          </div>
+
+          <div class="form-group">
+            <label>Moteur d'inférence ONNX :</label>
+            <div class="engine-badge" id="engineStatus">WebGPU / WebAssembly (Client local 100% sans latence)</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" data-close="modalAiSettings">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Export Modal -->
+    <div id="modalExport" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Exporter vers Dataset YOLO Détection</h3>
+          <button class="btn-close-modal" data-close="modalExport">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="export-intro">
+            Génère le dataset complet prêt à l'emploi pour <code>docker_scripts/train_bubble_line_detector/train_yolo.py</code> :
+            dossiers <code>images/train</code>, <code>images/val</code>, <code>images/test</code>, labels <code>.txt</code> et fichier <code>data.yaml</code>.
+          </p>
+
+          <div class="form-group">
+            <label for="exportOutputDir">Dossier de destination :</label>
+            <input type="text" id="exportOutputDir" value="scripts/bubble_line_dataset/dataset" class="form-input" />
+          </div>
+
+          <div class="form-group-checkbox">
+            <input type="checkbox" id="exportOnlyValidated" />
+            <label for="exportOnlyValidated">Exporter uniquement les bulles explicitement validées</label>
+          </div>
+
+          <div class="export-stats-preview" id="exportStatsPreview">
+            <!-- Filled dynamically -->
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close="modalExport">Annuler</button>
+          <button class="btn btn-primary btn-export" id="btnConfirmExport">Lancer l'exportation</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Folder Modal -->
+    <div id="modalFolder" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Charger un dossier d'images de bulles</h3>
+          <button class="btn-close-modal" data-close="modalFolder">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="inputFolderDir">Chemin du dossier d'images :</label>
+            <input type="text" id="inputFolderDir" value="docker_scripts/finetune_falcon_ocr/dataset" class="form-input" />
+            <small class="form-help">Chemin absolu ou relatif contenant les crops de bulles (ou sous-dossier images/ avec metadata.jsonl).</small>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close="modalFolder">Annuler</button>
+          <button class="btn btn-primary" id="btnConfirmLoadFolder">Charger le dossier</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shortcuts Modal -->
+    <div id="modalHelp" class="modal-backdrop hidden">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h3>Raccourcis Clavier & Guide Rapide</h3>
+          <button class="btn-close-modal" data-close="modalHelp">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="shortcuts-grid">
+            <div class="shortcut-group">
+              <h4>Navigation</h4>
+              <div class="sc-item"><kbd>D</kbd> ou <kbd>&rarr;</kbd> <span>Bulle suivante (sauvegarde auto)</span></div>
+              <div class="sc-item"><kbd>Q</kbd> ou <kbd>&larr;</kbd> <span>Bulle précédente (sauvegarde auto)</span></div>
+              <div class="sc-item"><kbd>Ctrl</kbd> + <kbd>S</kbd> <span>Sauvegarder immédiatement</span></div>
+            </div>
+
+            <div class="shortcut-group">
+              <h4>Annotation & IA</h4>
+              <div class="sc-item"><kbd>A</kbd> ou <kbd>Espace</kbd> <span>Annoter automatiquement avec YOLO</span></div>
+              <div class="sc-item"><kbd>V</kbd> <span>Valider la bulle</span></div>
+              <div class="sc-item"><kbd>X</kbd> <span>Marquer comme vide / sans texte</span></div>
+              <div class="sc-item"><kbd>T</kbd> <span>Trier l'ordre de lecture (haut &rarr; bas)</span></div>
+            </div>
+
+            <div class="shortcut-group">
+              <h4>Édition de boîte</h4>
+              <div class="sc-item"><kbd>Clic-glisser</kbd> <span>Dessiner une nouvelle ligne</span></div>
+              <div class="sc-item"><kbd>Poignées</kbd> <span>Redimensionner la boîte (8 points)</span></div>
+              <div class="sc-item"><kbd>Suppr</kbd> / <kbd>Retour</kbd> <span>Supprimer la boîte sélectionnée</span></div>
+              <div class="sc-item"><kbd>S</kbd> <span>Scinder la boîte en 2 lignes</span></div>
+              <div class="sc-item"><kbd>M</kbd> <span>Fusionner 2 boîtes sélectionnées</span></div>
+              <div class="sc-item"><kbd>&uarr; &darr; &larr; &rarr;</kbd> <span>Déplacer de 1px (Shift: 5px)</span></div>
+              <div class="sc-item"><kbd>C</kbd> <span>Tout effacer</span></div>
+            </div>
+
+            <div class="shortcut-group">
+              <h4>Vue & Zoom</h4>
+              <div class="sc-item"><kbd>Molette</kbd> <span>Zoom centré sur la souris</span></div>
+              <div class="sc-item"><kbd>Espace</kbd> + Clic <span>Déplacer la vue (panoramique)</span></div>
+              <div class="sc-item"><kbd>F</kbd> <span>Adapter à l'écran (Fit)</span></div>
+              <div class="sc-item"><kbd>Ctrl</kbd> + <kbd>Z</kbd> <span>Annuler</span></div>
+              <div class="sc-item"><kbd>Ctrl</kbd> + <kbd>Y</kbd> <span>Rétablir</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" data-close="modalHelp">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+

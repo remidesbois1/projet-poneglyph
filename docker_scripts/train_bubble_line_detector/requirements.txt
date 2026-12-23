@@ -1,6 +1,5 @@
-ultralytics>=8.4.0
+ultralytics==8.4.126
 pyyaml
-pandas
 onnx
 onnxruntime
 onnxslim
