@@ -18,16 +18,11 @@ import {
     Loader2,
     ScanText,
     Settings2,
+    X,
 } from 'lucide-react';
-import { OCR_RUNTIME_LABELS } from '@/lib/ocrModels';
+import { DETECTION_DOWNLOAD_LABEL, OCR_RUNTIME_LABELS } from '@/lib/ocrModels';
+import { PAGE_STATUS_OPTIONS, getPageStatusLabel } from '@/lib/statusLabels';
 import { cn } from '@/lib/utils';
-
-const PAGE_STATUSES = [
-    { value: 'not_started', label: 'Non commencée' },
-    { value: 'in_progress', label: 'En cours' },
-    { value: 'pending_review', label: 'En revue' },
-    { value: 'completed', label: 'Validée' },
-];
 
 const MODEL_GROUPS = [
     { scope: 'bubble', title: 'Bulles' },
@@ -35,17 +30,6 @@ const MODEL_GROUPS = [
 ];
 
 const STEP_ICONS = { prepare: Download, setup: KeyRound, run: ScanText };
-
-export function formatPageStatus(status, isGuest = false) {
-    return (
-        PAGE_STATUSES.find((item) => item.value === status)?.label ||
-        (typeof status === 'string' && status.trim()
-            ? status.replace(/_/g, ' ')
-            : isGuest
-              ? 'lecture publique'
-              : 'Statut inconnu')
-    );
-}
 
 function formatPercent(value) {
     return Number.isFinite(value) ? `${Math.round(value)} %` : null;
@@ -68,17 +52,38 @@ function getPageOcrStep({ models, detectionStatus, detectionProgress, isRunning,
     }
     const selected = models.filter((model) => model.selected);
     if (!selected.length) return { label: 'Choisissez un modèle' };
+    const failed = detectionStatus === 'error' || selected.some((model) => model.status === 'load' && model.message);
+    if (failed) return { label: 'Réessayer le chargement', action: 'prepare' };
     if (detectionStatus === 'idle' || selected.some((model) => model.status === 'load' || model.status === 'download')) {
         return { label: 'Charger les modèles', action: 'prepare' };
     }
     if (detectionStatus !== 'ready') {
         const progress = formatPercent(detectionProgress);
-        return { label: `Chargement du détecteur${progress ? ` · ${progress}` : '…'}`, pending: true };
+        return { label: `Chargement du détecteur${progress ? ` · ${progress}` : '…'}`, pending: true, cancellable: true };
     }
-    if (selected.some((model) => model.status === 'loading')) return { label: 'Chargement des modèles…', pending: true };
+    if (selected.some((model) => model.status === 'loading')) return { label: 'Chargement des modèles…', pending: true, cancellable: selected.some((model) => model.status === 'loading' && model.engine === 'onnx') };
     if (selected.some((model) => model.status === 'setup')) return { label: 'Configurer l’accès API', action: 'setup' };
     if (selected.some((model) => model.status === 'unavailable')) return { label: 'Modèle indisponible' };
     return { label: 'Lancer l’OCR de la page', action: 'run' };
+}
+
+/** What the next click on "Charger les modèles" downloads, or null when nothing is missing. */
+function describeDownload(models, detectionStatus) {
+    const items = models
+        .filter((model) => model.selected && (model.status === 'load' || model.status === 'download') && model.size)
+        .map((model) => `${model.name} (${model.size})`);
+    if (detectionStatus === 'idle' || detectionStatus === 'error') items.unshift(`détecteur de bulles (${DETECTION_DOWNLOAD_LABEL})`);
+    return items.length ? `À charger : ${items.join(', ')}. Les fichiers sont téléchargés une seule fois, puis conservés sur cet appareil.` : null;
+}
+
+function readDescription(description) {
+    if (typeof description !== 'string') return description;
+    try {
+        const parsed = JSON.parse(description);
+        return typeof parsed === 'string' ? { content: parsed } : parsed;
+    } catch {
+        return { content: description };
+    }
 }
 
 function OcrModelOption({ model, disabled, onToggle }) {
@@ -99,8 +104,11 @@ function OcrModelOption({ model, disabled, onToggle }) {
                     onChange={() => onToggle(model.key)}
                     className="h-4 w-4 shrink-0 cursor-pointer [color-scheme:dark] accent-sky-400 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-400 disabled:cursor-default"
                 />
-                <span className="min-w-0 flex-1 truncate">{model.name}</span>
-                <span className="shrink-0 text-[11px] text-slate-500">{runtime}</span>
+                <span className="min-w-0 flex-1 truncate">
+                    {model.name}
+                    {model.lifecycle === 'experimental' && <span className="ml-1.5 text-[11px] text-slate-400" title="Modèle expérimental : il peut être retiré">bêta</span>}
+                </span>
+                <span className="shrink-0 text-[11px] text-slate-400">{[runtime, model.size].filter(Boolean).join(' · ')}</span>
             </label>
             {detail && (
                 <p
@@ -129,16 +137,19 @@ export default function AnnotateLeftSidebar({
     mangaSlug,
     page,
     chapterPages,
-    navContext,
+    navContext = {},
     goToPrev,
     goToNext,
     isGuest,
     role,
     isSandbox = false,
     ocrModels = [],
+    canUseOcr = false,
     toggleOcrModel,
     onPrepareModels,
+    onCancelPreparation,
     detectionStatus,
+    detectionError,
     detectionProgress,
     canRunPageOcr = false,
     isPageOcrRunning = false,
@@ -149,12 +160,15 @@ export default function AnnotateLeftSidebar({
     isSubmitting = false,
     setShowDescModal,
     setShowApiKeyModal,
+    canSubmit = false,
+    submitBlocker = null,
     handleSubmitPage,
     handlePageStatusChange,
     isUpdatingPageStatus,
+    isOpenOnMobile = false,
+    onCloseMobile,
 }) {
-    const isStaff = role === 'Admin' || role === 'Modo';
-    const showOcr = !isGuest && isStaff;
+    const description = !canUseOcr && !isGuest && !isSandbox ? readDescription(page?.description) : null;
     const canInlineEditStatus =
         role === 'Admin' &&
         page?.statut &&
@@ -169,6 +183,7 @@ export default function AnnotateLeftSidebar({
         isReviewing: isReviewingPage,
         reviewRemaining,
     });
+    const downloadNote = step.action === 'prepare' ? describeDownload(ocrModels, detectionStatus) : null;
     const StepIcon = step.pending ? Loader2 : STEP_ICONS[step.action];
     const runStep = {
         prepare: onPrepareModels,
@@ -180,9 +195,24 @@ export default function AnnotateLeftSidebar({
     return (
         <aside
             aria-label="Outils d’annotation"
-            className="relative z-40 hidden h-full w-[288px] shrink-0 flex-col border-r border-white/10 bg-[#0b1420] text-sm text-slate-200 lg:flex"
+            className={cn(
+                'h-full w-[288px] max-w-[calc(100vw-3rem)] shrink-0 flex-col border-r border-white/10 bg-[#0b1420] text-sm text-slate-200 lg:relative lg:z-40 lg:flex',
+                isOpenOnMobile ? 'fixed inset-y-0 left-0 z-[60] flex shadow-2xl shadow-black/60' : 'hidden'
+            )}
         >
-            <header className="shrink-0 border-b border-white/10 p-4">
+            <header className="relative shrink-0 border-b border-white/10 p-4">
+                {isOpenOnMobile && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Fermer les outils"
+                        onClick={onCloseMobile}
+                        className="absolute right-2 top-2 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+                    >
+                        <X />
+                    </Button>
+                )}
                 <Link
                     href={
                         !mangaSlug
@@ -261,7 +291,7 @@ export default function AnnotateLeftSidebar({
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {PAGE_STATUSES.map((status) => (
+                                    {PAGE_STATUS_OPTIONS.map((status) => (
                                         <SelectItem
                                             key={status.value}
                                             value={status.value}
@@ -273,7 +303,7 @@ export default function AnnotateLeftSidebar({
                             </Select>
                         ) : (
                             <span className="text-xs text-slate-300">
-                                {formatPageStatus(page?.statut, isGuest)}
+                                {page?.statut ? getPageStatusLabel(page.statut) : 'Lecture publique'}
                             </span>
                         )}
                     </div>
@@ -281,7 +311,7 @@ export default function AnnotateLeftSidebar({
             </header>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                {showOcr && (
+                {canUseOcr && (
                     <section aria-labelledby="page-ocr-heading" className="space-y-4 p-4">
                         <h3 id="page-ocr-heading" className="font-medium text-white">
                             OCR de la page
@@ -307,39 +337,34 @@ export default function AnnotateLeftSidebar({
                                 </fieldset>
                             );
                         })}
-                    </section>
-                )}
-                {role === 'User' && !isGuest && !isSandbox && (
-                    <section className="p-4 text-sm leading-relaxed text-slate-300">
-                        <h3 className="mb-3 font-medium text-white">
-                            Description
-                        </h3>
-                        <p>
-                            {page.description_semantique?.content ||
-                                'Aucune description.'}
-                        </p>
-                        {page.description_semantique?.arc && (
-                            <p className="mt-4">
-                                <span className="text-slate-400">Arc : </span>
-                                {page.description_semantique.arc}
+                        {detectionStatus === 'error' && (
+                            <p role="alert" className="text-xs leading-relaxed text-amber-200">
+                                Le détecteur de bulles n’a pas pu être chargé. {detectionError}
                             </p>
                         )}
-                        {page.description_semantique?.characters?.length >
-                            0 && (
+                    </section>
+                )}
+                {description && (
+                    <section className="p-4 text-sm leading-relaxed text-slate-300">
+                        <h3 className="mb-3 font-medium text-white">Description</h3>
+                        <p>{description.content || 'Aucune description.'}</p>
+                        {description.metadata?.arc && (
+                            <p className="mt-4">
+                                <span className="text-slate-400">Arc : </span>
+                                {description.metadata.arc}
+                            </p>
+                        )}
+                        {description.metadata?.characters?.length > 0 && (
                             <p className="mt-2">
-                                <span className="text-slate-400">
-                                    Personnages :{' '}
-                                </span>
-                                {page.description_semantique.characters.join(
-                                    ', '
-                                )}
+                                <span className="text-slate-400">Personnages : </span>
+                                {description.metadata.characters.join(', ')}
                             </p>
                         )}
                     </section>
                 )}
             </div>
 
-            {showOcr && (
+            {canUseOcr && (
                 <footer className="shrink-0 border-t border-white/10 p-3">
                     <Button
                         onClick={runStep}
@@ -349,6 +374,16 @@ export default function AnnotateLeftSidebar({
                         {StepIcon && <StepIcon className={step.pending ? 'animate-spin' : undefined} />}
                         {step.label}
                     </Button>
+                    {downloadNote && <p className="mt-2 text-[11px] leading-4 text-slate-400">{downloadNote}</p>}
+                    {step.cancellable && onCancelPreparation && (
+                        <Button
+                            variant="ghost"
+                            onClick={onCancelPreparation}
+                            className="mt-1 h-9 w-full text-[13px] text-slate-400 hover:bg-white/5 hover:text-white"
+                        >
+                            Annuler le chargement
+                        </Button>
+                    )}
                     {isPageOcrRunning && onCancelPageOcr && (
                         <Button
                             variant="ghost"
@@ -381,21 +416,20 @@ export default function AnnotateLeftSidebar({
                         </Button>
                     </div>
                     {!isSandbox && (
-                        <Button
-                            onClick={handleSubmitPage}
-                            disabled={
-                                busy ||
-                                page.statut === 'pending_review' ||
-                                page.statut === 'completed'
-                            }
-                            className="mt-2 h-10 w-full border border-white/20 bg-transparent text-[13px] font-medium text-slate-200 shadow-none hover:bg-white/10"
-                        >
-                            {page.statut === 'completed'
-                                ? 'Page validée'
-                                : page.statut === 'pending_review'
-                                  ? 'En attente de validation'
-                                  : 'Envoyer en validation'}
-                        </Button>
+                        <>
+                            <Button
+                                onClick={handleSubmitPage}
+                                disabled={busy || !canSubmit || Boolean(submitBlocker)}
+                                className="mt-2 h-10 w-full border border-white/20 bg-transparent text-[13px] font-medium text-slate-200 shadow-none hover:bg-white/10"
+                            >
+                                {page.statut === 'completed'
+                                    ? 'Page validée'
+                                    : page.statut === 'pending_review'
+                                      ? 'En attente de validation'
+                                      : 'Envoyer en validation'}
+                            </Button>
+                            {canSubmit && submitBlocker && <p role="status" className="mt-2 text-xs leading-relaxed text-amber-200">{submitBlocker}</p>}
+                        </>
                     )}
                 </footer>
             )}

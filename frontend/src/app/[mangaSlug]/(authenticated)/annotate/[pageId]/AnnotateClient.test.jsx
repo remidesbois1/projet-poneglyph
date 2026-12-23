@@ -1,289 +1,293 @@
-import React, { useEffect } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { useManga } from '@/context/MangaContext';
-import { useAnnotationInteractions } from '@/hooks/useAnnotationInteractions';
-import { useAnnotationOCR } from '@/hooks/useAnnotationOCR';
-import { useAnnotationDetection } from '@/hooks/useAnnotationDetection';
-import { useAnnotationMetadata } from '@/hooks/useAnnotationMetadata';
+import { DetectionProvider } from '@/context/DetectionContext';
+import { WorkerProvider } from '@/context/WorkerContext';
+import { createBubble, getBubblesForPage, getPageById, getPages, reorderBubbles, submitPageForReview, updateBubble, updatePageStatus } from '@/lib/api';
 import { fetchOriginalPageImage } from '@/lib/pageImageClient';
-import {
-    getPageById,
-    getBubblesForPage,
-    getPages,
-    updatePageStatus,
-    reorderBubbles,
-} from '@/lib/api';
+import { getSupabaseSession } from '@/lib/supabaseSession';
 import AnnotateClient from './AnnotateClient';
 
-vi.mock('next/navigation', () => ({ useParams: vi.fn(), useRouter: vi.fn(), useSearchParams: vi.fn() }));
+vi.mock('next/navigation', () => ({ useParams: vi.fn(), useSearchParams: vi.fn() }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: vi.fn() }));
-vi.mock('@/context/MangaContext', () => ({ useManga: vi.fn() }));
-vi.mock('@/hooks/useAnnotationInteractions', () => ({ useAnnotationInteractions: vi.fn() }));
-vi.mock('@/hooks/useAnnotationOCR', () => ({ useAnnotationOCR: vi.fn() }));
-vi.mock('@/hooks/useAnnotationDetection', () => ({ useAnnotationDetection: vi.fn() }));
-vi.mock('@/hooks/useAnnotationMetadata', () => ({ useAnnotationMetadata: vi.fn() }));
+vi.mock('@/context/MangaContext', () => ({ useManga: () => ({ mangaSlug: 'one-piece', currentManga: { titre: 'One Piece' } }) }));
+vi.mock('@/hooks/useAiModelConfig', () => ({ useAiModelConfig: () => ({}) }));
 vi.mock('@/lib/pageImageClient', () => ({ fetchOriginalPageImage: vi.fn() }));
-vi.mock('@/lib/bubblePermissions', () => ({
-    canCreateBubble: vi.fn(() => true),
-    canEditBubble: vi.fn(() => true),
-    canReorderBubbles: vi.fn(() => true),
-}));
+vi.mock('@/lib/supabaseSession', () => ({ getSupabaseSession: vi.fn() }));
 vi.mock('@/lib/api', () => ({
-    getPageById: vi.fn(),
-    getBubblesForPage: vi.fn(),
-    getPages: vi.fn(),
-    updatePageStatus: vi.fn(),
-    deleteBubble: vi.fn(),
-    submitPageForReview: vi.fn(),
-    reorderBubbles: vi.fn(),
-    savePageDescription: vi.fn(),
-    getMetadataSuggestions: vi.fn(),
+    createBubble: vi.fn(), deleteBubble: vi.fn(), getBubblesForPage: vi.fn(), getMetadataSuggestions: vi.fn(), getPageById: vi.fn(),
+    getPages: vi.fn(), reorderBubbles: vi.fn(), savePageDescription: vi.fn(), submitPageForReview: vi.fn(), updateBubble: vi.fn(), updatePageStatus: vi.fn(),
 }));
-vi.mock('@/components/ApiKeyForm', () => ({ default: () => null }));
-vi.mock('@/components/AnnotateLeftSidebar', () => ({
-    default: ({ page, navContext, goToNext, handlePageStatusChange, canEdit }) => (
-        <aside>
-            <span>{`editor-page-${page.id}-${page.statut}`}</span>
-            <span>{`sidebar-edit-${String(canEdit)}`}</span>
-            <button type="button" onClick={() => handlePageStatusChange('completed')}>Valider la page</button>
-            <button type="button" onClick={goToNext} disabled={!navContext.next}>Page suivante</button>
-        </aside>
-    ),
-}));
-vi.mock('@/components/AnnotateCanvas', () => {
-    function MockAnnotateCanvas({ canEdit, imageKey, onImageLoad }) {
-        useEffect(() => { onImageLoad?.(); }, [imageKey, onImageLoad]);
-        return <div data-testid="annotation-canvas" data-can-edit={String(canEdit)} />;
-    }
-    return { default: MockAnnotateCanvas };
-});
-vi.mock('@/components/AnnotateAnnotationSidebar', () => ({
-    default: ({ existingBubbles, handleDragEnd, canReorder }) => (
-        <div data-testid="annotation-sidebar">
-            <span data-testid="bubble-order">{existingBubbles.map(b => `${b.id}:${b.order}`).join(',')}</span>
-            <button disabled={!canReorder} onClick={() => handleDragEnd({
-                active: { id: existingBubbles[0]?.id }, over: { id: existingBubbles[1]?.id },
-            })}>Déplacer la première bulle</button>
-        </div>
-    ),
-}));
-vi.mock('@/components/AnnotateEditorDialog', () => ({ default: () => null }));
+vi.mock('@/components/AiAccessDialog', () => ({ default: () => null }));
 vi.mock('@/components/AnnotateMetadataModal', () => ({ default: () => null }));
-vi.mock('@/components/ui/dialog', () => ({
-    Dialog: ({ children }) => <div>{children}</div>,
-    DialogContent: ({ children }) => <div>{children}</div>,
-    DialogHeader: ({ children }) => <div>{children}</div>,
-    DialogTitle: ({ children }) => <h2>{children}</h2>,
-    DialogDescription: ({ children }) => <p>{children}</p>,
-}));
+// Dragging needs a real layout: only the drop itself matters here.
+vi.mock('@/components/SortableBubbleList', async () => {
+    const { SortableBubbleItem } = await vi.importActual('@/components/SortableBubbleItem');
+    return {
+        default: ({ bubbles, onDragEnd, getItemProps }) => (
+            <>
+                <button type="button" disabled={getItemProps(bubbles[0]).disabled} onClick={() => onDragEnd({ active: { id: bubbles[0].id }, over: { id: bubbles[1].id } })}>Déposer la première en second</button>
+                <ol>{bubbles.map((bubble, index) => <SortableBubbleItem key={bubble.id} bubble={bubble} index={index} {...getItemProps(bubble, index)} />)}</ol>
+            </>
+        ),
+    };
+});
 
-function deferred() {
-    let resolve;
-    let reject;
-    const promise = new Promise((resolvePromise, rejectPromise) => {
-        resolve = resolvePromise;
-        reject = rejectPromise;
-    });
-    return { promise, resolve, reject };
+const pageOne = { id: 1, id_chapitre: 10, numero_page: 1, statut: 'in_progress', url_image: '/api/pages/1/image', chapitres: { numero: 1, tomes: { numero: 1 } } };
+const pageTwo = { ...pageOne, id: 2, numero_page: 2, statut: 'not_started' };
+const makeBubble = (id, order, change = {}) => ({ id, order, x: 10, y: 10, w: 50, h: 40, texte_propose: `Bulle ${id}`, statut: 'Proposé', id_user_createur: 'user-1', ...change });
+const refused = (error) => Object.assign(new Error(error), { response: { status: 400, data: { error } } });
+
+function signIn(role, token = 'token-1') {
+    useAuth.mockReturnValue({ user: { id: 'user-1' }, session: { access_token: token, user: { id: 'user-1' } }, isGuest: role === 'Guest', role });
 }
+const tree = () => <WorkerProvider><DetectionProvider><AnnotateClient /></DetectionProvider></WorkerProvider>;
+async function openEditor() {
+    const view = render(tree());
+    const image = await screen.findByAltText('Page 1');
+    Object.defineProperties(image, { naturalWidth: { value: 800 }, naturalHeight: { value: 1200 } });
+    image.getBoundingClientRect = () => ({ width: 400, height: 600 });
+    fireEvent.load(image);
+    await screen.findByRole('complementary', { name: 'Bulles de la page' });
+    return view;
+}
+const textField = () => screen.getByRole('textbox', { name: 'Texte de la bulle' });
+const typeText = (value) => fireEvent.change(textField(), { target: { value } });
+const bubbleList = () => screen.getByRole('complementary', { name: 'Bulles de la page' });
+const shownTexts = () => within(bubbleList()).queryAllByRole('listitem').map(item => item.querySelector('[title]').title);
+async function addBubble(text) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une zone' }));
+    typeText(text);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Valider' })));
+}
+const submitButton = () => screen.getByRole('button', { name: 'Envoyer en validation' });
 
-const pageOne = {
-    id: 1,
-    id_chapitre: 10,
-    numero_page: 1,
-    statut: 'in_progress',
-    url_image: 'pages/1.jpg',
-    chapitres: { numero: 1, tomes: { numero: 1 } },
-};
-const pageTwo = {
-    ...pageOne,
-    id: 2,
-    numero_page: 2,
-    statut: 'not_started',
-    url_image: 'pages/2.jpg',
-};
-
-describe('AnnotateClient async states', () => {
-    beforeAll(() => {
-        Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:page-image') });
-        Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
-    });
-
+describe('annotation editor', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
+        localStorage.clear();
         window.history.replaceState({}, '', '/one-piece/annotate/1');
+        URL.createObjectURL = vi.fn(() => 'blob:page');
+        URL.revokeObjectURL = vi.fn();
+        Element.prototype.scrollIntoView = vi.fn();
         useParams.mockReturnValue({ pageId: '1' });
-        useRouter.mockReturnValue({ prefetch: vi.fn() });
-        useSearchParams.mockReturnValue({ get: vi.fn(() => null) });
-        useAuth.mockReturnValue({
-            user: { id: 'admin-id' },
-            session: { access_token: 'token' },
-            isGuest: false,
-            role: 'Admin',
-        });
-        useManga.mockReturnValue({ mangaSlug: 'one-piece', currentManga: { titre: 'One Piece' } });
-        useAnnotationInteractions.mockReturnValue({
-            isDrawing: false,
-            startPoint: null,
-            endPoint: null,
-            mousePos: null,
-            isShiftPressed: false,
-            hoveredBubble: null,
-            setHoveredBubble: vi.fn(),
-            handleMouseDown: vi.fn(),
-            handleMouseMove: vi.fn(),
-            handleMouseUp: vi.fn(),
-            handleInteractionStart: vi.fn(),
-        });
-        useAnnotationOCR.mockReturnValue({
-            models: [],
-            selectedOcrModelKeys: [],
-            toggleOcrModel: vi.fn(),
-            prepareSelectedModels: vi.fn(),
-            refreshModelAccess: vi.fn(),
-            bubbleModels: [],
-            pageModels: [],
-            runPageModel: vi.fn(),
-            runLocalOcr: vi.fn(),
-            runBackgroundOcr: vi.fn(),
-            handleRetryWithCloud: vi.fn(),
-        });
-        useAnnotationDetection.mockReturnValue({
-            isAutoDetecting: false,
-            setIsAutoDetecting: vi.fn(),
-            queueLength: 0,
-            detectionStatus: 'ready',
-            loadDetectionModel: vi.fn(),
-            detectionProgress: 100,
-            isPageOcrRunning: false,
-            runPageOcr: vi.fn(),
-            cancelPageOcr: vi.fn(),
-            processNextBubble: vi.fn(),
-        });
-        useAnnotationMetadata.mockReturnValue({
-            formData: {},
-            setFormData: vi.fn(),
-            suggestions: [],
-            charInput: '',
-            setCharInput: vi.fn(),
-            isSavingDesc: false,
-            isGeneratingAI: false,
-            tabMode: 'form',
-            setTabMode: vi.fn(),
-            jsonInput: '',
-            jsonError: null,
-            handleJsonChange: vi.fn(),
-            handleSaveDescription: vi.fn(),
-            handleGenerateAI: vi.fn(),
-            addCharacter: vi.fn(),
-            removeCharacter: vi.fn(),
-        });
-        fetchOriginalPageImage.mockResolvedValue(new Blob(['image'], { type: 'image/jpeg' }));
-        getPageById.mockImplementation(id => Promise.resolve({ data: String(id) === '2' ? pageTwo : pageOne }));
+        useSearchParams.mockReturnValue(new URLSearchParams());
+        signIn('Admin');
+        getSupabaseSession.mockResolvedValue({ access_token: 'fresh-token' });
+        fetchOriginalPageImage.mockResolvedValue(new Blob(['image']));
+        getPageById.mockImplementation(async id => ({ data: String(id) === '2' ? pageTwo : pageOne }));
         getBubblesForPage.mockResolvedValue({ data: [] });
         getPages.mockResolvedValue({ data: [pageOne, pageTwo] });
     });
+    afterEach(() => { vi.restoreAllMocks(); });
 
-    it('renders a skeleton instead of an empty document while metadata loads', () => {
-        getPageById.mockReturnValue(new Promise(() => {}));
-        getBubblesForPage.mockReturnValue(new Promise(() => {}));
-        fetchOriginalPageImage.mockReturnValue(new Promise(() => {}));
+    describe('loading', () => {
+        it('announces the page load, then recovers from a failed one', async () => {
+            getPageById.mockRejectedValueOnce(new Error('Métadonnées indisponibles'));
+            render(tree());
+            expect(screen.getByRole('status')).toHaveTextContent('Chargement de la page');
+            expect(await screen.findByRole('alert')).toHaveTextContent('Métadonnées indisponibles');
+            fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+            expect(await screen.findByAltText('Page 1')).toBeInTheDocument();
+        });
 
-        render(<AnnotateClient />);
+        it('retries a failed private image without reloading the route', async () => {
+            fetchOriginalPageImage.mockRejectedValueOnce(new Error('Image sécurisée indisponible'));
+            render(tree());
+            expect(await screen.findByRole('alert')).toHaveTextContent('Image sécurisée indisponible');
+            fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+            expect(await screen.findByAltText('Page 1')).toBeInTheDocument();
+        });
 
-        expect(screen.getByRole('status')).toHaveTextContent('Chargement des métadonnées');
-        expect(screen.queryByTestId('annotation-canvas')).not.toBeInTheDocument();
+        it('disables editing while the bubbles are unknown', async () => {
+            getBubblesForPage.mockRejectedValueOnce(new Error('Bulles indisponibles'));
+            await openEditor();
+            expect(await screen.findByRole('alert')).toHaveTextContent('Bulles indisponibles');
+            expect(screen.queryByRole('button', { name: 'Ajouter une zone' })).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+            expect(await screen.findByRole('button', { name: 'Ajouter une zone' })).toBeInTheDocument();
+        });
+
+        it('downloads no model by itself', async () => {
+            const Worker = vi.fn();
+            vi.stubGlobal('Worker', Worker);
+            await openEditor();
+            expect(Worker).not.toHaveBeenCalled();
+            vi.unstubAllGlobals();
+        });
     });
 
-    it('shows a recoverable metadata error and reaches the editor after retry', async () => {
-        getPageById
-            .mockRejectedValueOnce(new Error('Métadonnées indisponibles'))
-            .mockResolvedValueOnce({ data: pageOne });
+    it('keeps the typed text and the image when the session token is renewed', async () => {
+        const view = await openEditor();
+        fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une zone' }));
+        typeText('Une longue transcription en cours');
+        await waitFor(() => expect(fetchOriginalPageImage).toHaveBeenCalledTimes(2));
+        const image = screen.getByAltText('Page 1');
 
-        render(<AnnotateClient />);
-
-        expect(await screen.findByRole('alert')).toHaveTextContent('Métadonnées indisponibles');
-        fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
-
-        expect(await screen.findByText('editor-page-1-in_progress')).toBeInTheDocument();
+        signIn('Admin', 'token-2');
+        await act(async () => view.rerender(tree()));
+        expect(textField()).toHaveValue('Une longue transcription en cours');
+        expect(screen.getByAltText('Page 1')).toBe(image);
+        expect(fetchOriginalPageImage).toHaveBeenCalledTimes(2);
+        expect(fetchOriginalPageImage).toHaveBeenCalledWith('1', 'fresh-token', { expectedUserId: 'user-1' });
     });
 
-    it('retries a failed secure image without reloading the route', async () => {
-        fetchOriginalPageImage
-            .mockRejectedValueOnce(new Error('Image sécurisée indisponible'))
-            .mockResolvedValueOnce(new Blob(['image'], { type: 'image/jpeg' }));
+    describe('saving', () => {
+        it('shows an unsaved bubble, blocks sending the page, and unblocks after a retry', async () => {
+            createBubble.mockRejectedValueOnce(refused('Zone hors de la page.'));
+            await openEditor();
+            await addBubble('Bonjour');
+            const alert = within(bubbleList()).getByRole('alert');
+            expect(alert).toHaveTextContent('Non enregistrée');
+            expect(alert).toHaveTextContent('Zone hors de la page.');
+            expect(shownTexts()).toEqual(['Bonjour']);
+            expect(submitButton()).toBeDisabled();
+            expect(screen.getByText(/1 bulle non enregistrée/)).toBeInTheDocument();
 
-        render(<AnnotateClient />);
+            createBubble.mockResolvedValueOnce({ data: makeBubble(12, 1, { texte_propose: 'Bonjour' }) });
+            await act(async () => fireEvent.click(within(alert).getByRole('button', { name: 'Réessayer' })));
+            expect(within(bubbleList()).queryByRole('alert')).not.toBeInTheDocument();
+            expect(submitButton()).toBeEnabled();
+        });
 
-        expect(await screen.findByRole('alert')).toHaveTextContent('Image sécurisée indisponible');
-        fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+        it('blocks sending the page while a bubble is being written', async () => {
+            let answer;
+            createBubble.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+            await openEditor();
+            await addBubble('Bonjour');
+            expect(within(bubbleList()).getByText('Enregistrement…')).toBeInTheDocument();
+            expect(submitButton()).toBeDisabled();
+            await act(async () => answer({ data: makeBubble(12, 1) }));
+            expect(submitButton()).toBeEnabled();
+        });
 
-        expect(await screen.findByText('editor-page-1-in_progress')).toBeInTheDocument();
-        expect(fetchOriginalPageImage.mock.calls.filter(([requestedPageId]) => String(requestedPageId) === '1')).toHaveLength(2);
+        it('restores the saved text of a refused correction and reopens what was typed', async () => {
+            getBubblesForPage.mockResolvedValue({ data: [makeBubble(11, 1)] });
+            updateBubble.mockRejectedValue(refused('Bulle verrouillée.'));
+            await openEditor();
+            fireEvent.click(await screen.findByRole('button', { name: 'Modifier la bulle 1' }));
+            typeText('Texte corrigé');
+            await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Mettre à jour' })));
+            expect(shownTexts()).toEqual(['Bulle 11']);
+            expect(within(bubbleList()).getByRole('alert')).toHaveTextContent('Texte corrigé');
+            fireEvent.click(screen.getByRole('button', { name: 'Modifier la bulle 1' }));
+            expect(textField()).toHaveValue('Texte corrigé');
+        });
+
+        it('keeps a failed bubble on its own page and leads back to it', async () => {
+            createBubble.mockRejectedValue(refused('Refusée.'));
+            await openEditor();
+            await addBubble('Page un');
+            fireEvent.click(await screen.findAllByRole('button', { name: 'Page suivante' }).then(([button]) => button));
+            await screen.findByAltText('Page 2');
+            await waitFor(() => expect(shownTexts()).toEqual([]));
+            fireEvent.click(screen.getByRole('button', { name: 'Ouvrir la page 1' }));
+            await screen.findByAltText('Page 1');
+            expect(shownTexts()).toEqual(['Page un']);
+        });
+
+        it('persists a new order once and restores the server order if it is refused', async () => {
+            getBubblesForPage.mockResolvedValue({ data: [makeBubble(11, 1), makeBubble(12, 2)] });
+            reorderBubbles.mockResolvedValueOnce({}).mockRejectedValueOnce(refused('La page a changé.'));
+            await openEditor();
+            const drop = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Déposer la première en second' })));
+            await screen.findByText('Bulle 11');
+            await drop();
+            expect(reorderBubbles).toHaveBeenCalledExactlyOnceWith('1', [{ id: 12, order: 1 }, { id: 11, order: 2 }]);
+            expect(shownTexts()).toEqual(['Bulle 12', 'Bulle 11']);
+            await drop();
+            await waitFor(() => expect(shownTexts()).toEqual(['Bulle 11', 'Bulle 12']));
+        });
+
+        it('sends the page and shows its new status', async () => {
+            submitPageForReview.mockResolvedValue({ data: { ...pageOne, statut: 'pending_review' } });
+            await openEditor();
+            await waitFor(() => expect(submitButton()).toBeEnabled());
+            fireEvent.click(submitButton());
+            await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Envoyer' })));
+            expect(submitPageForReview).toHaveBeenCalledWith('1');
+            expect(screen.getByRole('button', { name: 'En attente de validation' })).toBeDisabled();
+        });
     });
 
-    it('keeps annotation editing disabled after a bubble load failure and recovers on retry', async () => {
-        getBubblesForPage
-            .mockRejectedValueOnce(new Error('Bulles indisponibles'))
-            .mockResolvedValueOnce({ data: [] });
+    describe('leaving unsaved work', () => {
+        it('asks before changing page, closing the editor or reloading', async () => {
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+            await openEditor();
+            fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une zone' }));
+            typeText('Saisie en cours');
 
-        render(<AnnotateClient />);
+            fireEvent.click(screen.getAllByRole('button', { name: 'Page suivante' })[0]);
+            fireEvent.keyDown(window, { key: 'Escape' });
+            expect(confirm).toHaveBeenCalledTimes(2);
+            expect(textField()).toHaveValue('Saisie en cours');
+            const unload = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(unload);
+            expect(unload.defaultPrevented).toBe(true);
 
-        expect(await screen.findByRole('alert')).toHaveTextContent('Bulles indisponibles');
-        expect(screen.getByTestId('annotation-canvas')).toHaveAttribute('data-can-edit', 'false');
-        fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+            confirm.mockReturnValue(true);
+            fireEvent.keyDown(window, { key: 'Escape' });
+            expect(screen.queryByRole('textbox', { name: 'Texte de la bulle' })).not.toBeInTheDocument();
+        });
 
-        await waitFor(() => expect(screen.getByTestId('annotation-canvas')).toHaveAttribute('data-can-edit', 'true'));
+        it('stays on the page when Back is refused', async () => {
+            const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+            await openEditor();
+            fireEvent.click(await screen.findByRole('button', { name: 'Ajouter une zone' }));
+            typeText('Saisie en cours');
+            const router = vi.fn();
+            window.addEventListener('popstate', router);
+            window.history.replaceState({}, '', '/one-piece/dashboard');
+            act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+            window.removeEventListener('popstate', router);
+            expect(confirm).toHaveBeenCalledOnce();
+            expect(router).not.toHaveBeenCalled();
+            expect(window.location.pathname).toBe('/one-piece/annotate/1');
+            expect(textField()).toHaveValue('Saisie en cours');
+        });
     });
 
-    it('updates only the targeted page when a status response arrives after navigation', async () => {
-        const statusRequest = deferred();
-        updatePageStatus.mockReturnValue(statusRequest.promise);
+    describe('contributor account', () => {
+        beforeEach(() => {
+            signIn('User');
+            getBubblesForPage.mockResolvedValue({ data: [makeBubble(11, 1), makeBubble(12, 2, { id_user_createur: 'other' })] });
+        });
 
-        render(<AnnotateClient />);
-        expect(await screen.findByText('editor-page-1-in_progress')).toBeInTheDocument();
+        it('proposes bubbles and manages only its own, knowing they will be reviewed', async () => {
+            createBubble.mockResolvedValue({ data: makeBubble(13, 3, { texte_propose: 'Ma proposition' }) });
+            await openEditor();
+            expect(screen.getByText(/Vos propositions seront relues/)).toBeInTheDocument();
+            await addBubble('Ma proposition');
+            expect(createBubble).toHaveBeenCalledWith(expect.objectContaining({ id_page: '1', texte_propose: 'Ma proposition' }));
+            expect(shownTexts()).toEqual(['Bulle 11', 'Bulle 12', 'Ma proposition']);
+            const names = within(bubbleList()).getAllByRole('button', { name: /^(Modifier|Supprimer)/ }).map(button => button.getAttribute('aria-label'));
+            expect(names).toEqual(['Modifier la bulle 1', 'Supprimer la bulle 1', 'Modifier la bulle 3', 'Supprimer la bulle 3']);
+            expect(screen.queryByRole('button', { name: /validation/ })).not.toBeInTheDocument();
+        });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Valider la page' }));
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Page suivante' })).toBeEnabled());
-        fireEvent.click(screen.getByRole('button', { name: 'Page suivante' }));
-        expect(await screen.findByText('editor-page-2-not_started')).toBeInTheDocument();
+        it('says when a page no longer accepts proposals', async () => {
+            getPageById.mockResolvedValue({ data: { ...pageOne, statut: 'completed' } });
+            await openEditor();
+            expect(screen.getByText(/n’accepte plus de propositions/)).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Ajouter une zone' })).not.toBeInTheDocument();
+        });
+    });
 
-        statusRequest.resolve({ data: { ...pageOne, statut: 'completed' } });
-
-        await waitFor(() => expect(screen.getByText('editor-page-2-not_started')).toBeInTheDocument());
-        expect(screen.queryByText('editor-page-1-completed')).not.toBeInTheDocument();
+    it('updates only the targeted page when its status answer arrives after a page change', async () => {
+        let answer;
+        updatePageStatus.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+        await openEditor();
+        fireEvent.keyDown(screen.getByRole('combobox', { name: 'État de la page' }), { key: 'Enter' });
+        fireEvent.click(await screen.findByRole('option', { name: 'Validée' }));
         expect(updatePageStatus).toHaveBeenCalledWith('1', 'completed');
-    });
-
-    it('persists moderated bubble order once under StrictMode and updates local order numbers', async () => {
-        getPageById.mockResolvedValue({ data: { ...pageOne, statut: 'completed' } });
-        getBubblesForPage.mockResolvedValue({ data: [
-            { id: 11, order: 1, statut: 'Validé' }, { id: 12, order: 2, statut: 'Proposé' },
-        ] });
-        const request = deferred();
-        reorderBubbles.mockReturnValue(request.promise);
-        render(<React.StrictMode><AnnotateClient /></React.StrictMode>);
-        expect(await screen.findByText('editor-page-1-completed')).toBeInTheDocument();
-        await waitFor(() => expect(screen.getByTestId('bubble-order')).toHaveTextContent('11:1,12:2'));
-        fireEvent.click(screen.getByRole('button', { name: 'Déplacer la première bulle' }));
-        expect(reorderBubbles).toHaveBeenCalledExactlyOnceWith('1', [{ id: 12, order: 1 }, { id: 11, order: 2 }]);
-        expect(screen.getByTestId('bubble-order')).toHaveTextContent('12:1,11:2');
-        expect(screen.getByRole('button', { name: 'Déplacer la première bulle' })).toBeDisabled();
-        request.resolve({ data: {} });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Déplacer la première bulle' })).toBeEnabled());
-    });
-
-    it('reloads authoritative order if persistence fails', async () => {
-        const bubbles = [{ id: 11, order: 1 }, { id: 12, order: 2 }];
-        getBubblesForPage.mockResolvedValue({ data: bubbles });
-        reorderBubbles.mockRejectedValue(new Error('Conflict'));
-        render(<AnnotateClient />);
-        await waitFor(() => expect(screen.getByTestId('bubble-order')).toHaveTextContent('11:1,12:2'));
-        fireEvent.click(screen.getByRole('button', { name: 'Déplacer la première bulle' }));
-        await waitFor(() => expect(getBubblesForPage.mock.calls.filter(([id]) => String(id) === '1')).toHaveLength(2));
-        await waitFor(() => expect(screen.getByTestId('bubble-order')).toHaveTextContent('11:1,12:2'));
+        fireEvent.click(screen.getAllByRole('button', { name: 'Page suivante' })[0]);
+        await screen.findByAltText('Page 2');
+        await act(async () => answer({ data: { ...pageOne, statut: 'completed' } }));
+        expect(screen.getByRole('combobox', { name: 'État de la page' })).toHaveTextContent('Non commencée');
+        fireEvent.click(screen.getAllByRole('button', { name: 'Page précédente' })[0]);
+        await screen.findByAltText('Page 1');
+        expect(screen.getByRole('combobox', { name: 'État de la page' })).toHaveTextContent('Validée');
     });
 });

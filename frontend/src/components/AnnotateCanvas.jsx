@@ -18,6 +18,27 @@ export function measureRenderedImage(imageElement) {
     };
 }
 
+const RESIZE_HANDLES = [
+    { handle: 'nw', className: 'top-0 left-0 cursor-nwse-resize' },
+    { handle: 'n', className: 'top-0 left-1/2 cursor-ns-resize' },
+    { handle: 'ne', className: 'top-0 left-full cursor-nesw-resize' },
+    { handle: 'w', className: 'top-1/2 left-0 cursor-ew-resize' },
+    { handle: 'e', className: 'top-1/2 left-full cursor-ew-resize' },
+    { handle: 'sw', className: 'top-full left-0 cursor-nesw-resize' },
+    { handle: 's', className: 'top-full left-1/2 cursor-ns-resize' },
+    { handle: 'se', className: 'top-full left-full cursor-nwse-resize' },
+];
+
+function ResizeHandles({ onStart }) {
+    return RESIZE_HANDLES.map(({ handle, className }) => (
+        <div
+            key={handle}
+            className={cn("absolute z-50 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 bg-white shadow-sm transition-transform hover:scale-125", className)}
+            onPointerDown={(event) => onStart(event, handle)}
+        />
+    ));
+}
+
 export default function AnnotateCanvas({
     imageKey,
     canEdit,
@@ -26,29 +47,28 @@ export default function AnnotateCanvas({
     setImageDimensions,
     containerRef,
     imageRef,
-    handleMouseDown,
-    handleMouseMove,
-    handleMouseUp,
+    drawing,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp,
+    handlePointerCancel,
+    handleInteractionStart,
     imageUrl,
+    imageAlt = 'Page à annoter',
     isImageLoading = false,
     onImageLoad,
     onImageError,
     isSubmitting,
     loadingText,
-    rectangle,
     pendingAnnotation,
     isAutoDetecting,
     isShiftPressed,
-    handleInteractionStart,
-    setIsModalOpen,
-    isDrawing,
-    startPoint,
-    endPoint,
     existingBubbles,
     setHoveredBubble,
     hoveredBubble,
     mousePos,
-    handleEditBubble,
+    onOpenPending,
+    onEditBubble,
     detectionDebugEnabled = false,
     detectionDebugData = null
 }) {
@@ -73,17 +93,24 @@ export default function AnnotateCanvas({
         };
     }, [imageRef, imageUrl, setImageDimensions]);
 
-    const debugScale = imageDimensions?.width && imageDimensions?.naturalWidth
+    const scale = imageDimensions?.width && imageDimensions?.naturalWidth
         ? imageDimensions.width / imageDimensions.naturalWidth
         : 0;
-    const toDebugStyle = (box) => {
-        if (!debugScale || !box) return null;
-        return {
-            left: `${box.x * debugScale}px`,
-            top: `${box.y * debugScale}px`,
-            width: `${box.w * debugScale}px`,
-            height: `${box.h * debugScale}px`,
-        };
+    /** Screen position of a box given in image pixels, or null before the image is measured. */
+    const toStyle = (box) => (scale && box ? {
+        left: `${box.x * scale}px`,
+        top: `${box.y * scale}px`,
+        width: `${box.w * scale}px`,
+        height: `${box.h * scale}px`,
+    } : null);
+
+    const copyText = async (bubble) => {
+        try {
+            await navigator.clipboard.writeText(bubble.texte_propose || '');
+            toast.success('Texte copié.');
+        } catch {
+            toast.error('Le navigateur a refusé la copie du texte.');
+        }
     };
 
     return (
@@ -92,15 +119,15 @@ export default function AnnotateCanvas({
                 ref={containerRef}
                 className={cn(
                     "relative inline-flex min-h-0 min-w-0 max-h-full max-w-full select-none flex-col bg-[#040d18] shadow-xl",
-                    canEdit ? "cursor-crosshair" : "cursor-default"
+                    canEdit ? "cursor-crosshair touch-none" : "cursor-default"
                 )}
                 style={{
                     aspectRatio: imageDimensions?.naturalWidth ? `${imageDimensions.naturalWidth} / ${imageDimensions.naturalHeight}` : 'auto'
                 }}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerCancel}
             >
                 {isImageLoading && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#071625] text-sm font-semibold text-slate-300" role="status" aria-live="polite">
@@ -108,12 +135,13 @@ export default function AnnotateCanvas({
                         Chargement de l’image…
                     </div>
                 )}
+                {/* eslint-disable-next-line @next/next/no-img-element -- boxes are measured on the original pixels, often a private blob */}
                 <img
                     key={imageKey}
                     ref={imageRef}
                     src={imageUrl}
                     crossOrigin="anonymous"
-                    alt="Manga Page"
+                    alt={imageAlt}
                     className="block w-full h-full object-contain pointer-events-none"
                     onLoad={(event) => {
                         const dimensions = measureRenderedImage(event.currentTarget);
@@ -132,42 +160,33 @@ export default function AnnotateCanvas({
                     </div>
                 )}
 
-                {((rectangle && imageDimensions?.width > 0) || (pendingAnnotation && imageDimensions?.width > 0)) && (
+                {pendingAnnotation && toStyle(pendingAnnotation) && (
                     <div
-                        style={{
-                            left: (pendingAnnotation ? pendingAnnotation.x : rectangle.x) * (imageDimensions.width / imageDimensions.naturalWidth),
-                            top: (pendingAnnotation ? pendingAnnotation.y : rectangle.y) * (imageDimensions.width / imageDimensions.naturalWidth),
-                            width: (pendingAnnotation ? pendingAnnotation.w : rectangle.w) * (imageDimensions.width / imageDimensions.naturalWidth),
-                            height: (pendingAnnotation ? pendingAnnotation.h : rectangle.h) * (imageDimensions.width / imageDimensions.naturalWidth),
-                        }}
+                        style={toStyle(pendingAnnotation)}
+                        data-testid="pending-annotation"
                         className={cn(
-                            "absolute border-2 border-dashed transition-all duration-300 z-30",
+                            "absolute z-30 border-2 border-dashed",
                             isAutoDetecting ? "border-indigo-500 bg-indigo-500/10" : "border-red-500 bg-red-500/10",
-                            pendingAnnotation && isShiftPressed && "cursor-move"
+                            isShiftPressed ? "cursor-move" : "cursor-pointer"
                         )}
-                        onMouseDown={(e) => {
-                            if (pendingAnnotation && isShiftPressed) {
-                                handleInteractionStart(e, 'move');
-                            }
+                        onPointerDown={(event) => {
+                            if (isShiftPressed) handleInteractionStart(event, 'move', null, null, pendingAnnotation);
                         }}
-                        onClick={(e) => {
-                            if (isShiftPressed) return;
-                            e.stopPropagation();
-                            setIsModalOpen(true);
-                        }}
+                        onClick={() => { if (!isShiftPressed) onOpenPending(); }}
                     >
+                        {isShiftPressed && <ResizeHandles onStart={(event, handle) => handleInteractionStart(event, 'resize', handle, null, pendingAnnotation)} />}
                     </div>
                 )}
 
-                {isDrawing && startPoint && endPoint && (
+                {drawing && (
                     <div
                         style={{
-                            left: Math.min(startPoint.x, endPoint.x),
-                            top: Math.min(startPoint.y, endPoint.y),
-                            width: Math.abs(startPoint.x - endPoint.x),
-                            height: Math.abs(startPoint.y - endPoint.y),
+                            left: Math.min(drawing.start.x, drawing.end.x),
+                            top: Math.min(drawing.start.y, drawing.end.y),
+                            width: Math.abs(drawing.start.x - drawing.end.x),
+                            height: Math.abs(drawing.start.y - drawing.end.y),
                         }}
-                        className="absolute border-2 border-dashed border-red-500 bg-red-500/10 pointer-events-none z-20"
+                        className="pointer-events-none absolute z-20 border-2 border-dashed border-red-500 bg-red-500/10"
                     />
                 )}
 
@@ -187,7 +206,7 @@ export default function AnnotateCanvas({
                         </div>
 
                         {detectionDebugData?.panels?.map((panel) => {
-                            const style = toDebugStyle(panel.box);
+                            const style = toStyle(panel.box);
                             if (!style) return null;
                             return (
                                 <div
@@ -203,7 +222,7 @@ export default function AnnotateCanvas({
                         })}
 
                         {detectionDebugData?.bubbles?.map((bubble) => {
-                            const style = toDebugStyle(bubble.box);
+                            const style = toStyle(bubble.box);
                             if (!style) return null;
                             return (
                                 <div
@@ -225,20 +244,11 @@ export default function AnnotateCanvas({
                     </div>
                 )}
 
-                {imageDimensions && existingBubbles.map((bubble, index) => {
-                    const scale = imageDimensions.width / imageDimensions.naturalWidth;
-                    if (!scale) return null;
-
-                    if (pendingAnnotation?.id === bubble.id) return null;
-
-                    const style = {
-                        left: `${bubble.x * scale}px`,
-                        top: `${bubble.y * scale}px`,
-                        width: `${bubble.w * scale}px`,
-                        height: `${bubble.h * scale}px`,
-                    };
-
-                    const bubbleCanBeEdited = canEdit && canEditBubble(bubble);
+                {existingBubbles.map((bubble, index) => {
+                    const style = toStyle(bubble);
+                    if (!style || pendingAnnotation?.id === bubble.id) return null;
+                    const isEditable = canEdit && canEditBubble(bubble);
+                    const isMovable = isEditable && !bubble.save;
 
                     return (
                         <BubbleOutline
@@ -247,52 +257,25 @@ export default function AnnotateCanvas({
                             key={bubble.id}
                             style={style}
                             className={cn(
-                                bubbleCanBeEdited && isShiftPressed && "cursor-move"
+                                bubble.save?.status === 'failed' && "border-dashed border-red-500 bg-red-500/15 hover:bg-red-500/25",
+                                isMovable && isShiftPressed && "cursor-move"
                             )}
-                            onMouseEnter={() => setHoveredBubble(bubble)}
-                            onMouseLeave={() => setHoveredBubble(null)}
-                            onMouseDown={(e) => {
-                                if (isShiftPressed) {
-                                    handleInteractionStart(e, 'move', null, bubble);
-                                }
+                            onPointerEnter={() => setHoveredBubble(bubble)}
+                            onPointerLeave={() => setHoveredBubble(null)}
+                            onPointerDown={(event) => {
+                                if (isShiftPressed && isMovable) handleInteractionStart(event, 'move', null, bubble, bubble);
                             }}
-                            onClick={(e) => {
-                                e.stopPropagation();
+                            onClick={() => {
                                 if (isShiftPressed) return;
-                                if (bubbleCanBeEdited) {
-                                    handleEditBubble(bubble);
-                                } else {
-                                    navigator.clipboard.writeText(bubble.texte_propose || "");
-                                    toast.success("Texte copié !");
-                                }
+                                if (isEditable) onEditBubble(bubble);
+                                else void copyText(bubble);
                             }}
                         >
-                            {bubbleCanBeEdited && isShiftPressed && (
-                                <>
-                                    {[
-                                        { h: 'nw', c: 'top-0 left-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize' },
-                                        { h: 'n', c: 'top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize' },
-                                        { h: 'ne', c: 'top-0 left-full -translate-x-1/2 -translate-y-1/2 cursor-nesw-resize' },
-                                        { h: 'w', c: 'top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize' },
-                                        { h: 'e', c: 'top-1/2 left-full -translate-x-1/2 -translate-y-1/2 cursor-ew-resize' },
-                                        { h: 'sw', c: 'top-full left-0 -translate-x-1/2 -translate-y-1/2 cursor-nesw-resize' },
-                                        { h: 's', c: 'top-full left-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize' },
-                                        { h: 'se', c: 'top-full left-full -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize' },
-                                    ].map((handle) => (
-                                        <div
-                                            key={handle.h}
-                                            className={cn(
-                                                "absolute w-2.5 h-2.5 bg-white border border-slate-900 rounded-full shadow-sm z-50 hover:scale-125 transition-transform",
-                                                handle.c
-                                            )}
-                                            onMouseDown={(e) => handleInteractionStart(e, 'resize', handle.h, bubble)}
-                                        />
-                                    ))}
-                                </>
+                            {isMovable && isShiftPressed && (
+                                <ResizeHandles onStart={(event, handle) => handleInteractionStart(event, 'resize', handle, bubble, bubble)} />
                             )}
                         </BubbleOutline>
                     );
-
                 })}
 
                 {hoveredBubble && (

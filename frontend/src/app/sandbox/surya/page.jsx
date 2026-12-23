@@ -34,9 +34,12 @@ export default function SuryaSandbox() {
             }
         };
         w.onerror = event => { setError(event.message); setStatus('error'); };
-        fetch('/models/surya-ocr/fixtures/examples.json').then(r => r.ok ? r.json() : []).then(values => {
-            setExamples(values); if (values[0]) setSelected({ ...values[0], url: `/models/surya-ocr/${values[0].image}` });
-        }).catch(() => {});
+        // Reference samples are local files, never deployed.
+        if (process.env.NODE_ENV === 'development') {
+            fetch('/models/surya-ocr/fixtures/examples.json').then(r => r.ok ? r.json() : []).then(values => {
+                setExamples(values); if (values[0]) setSelected({ ...values[0], url: `/models/surya-ocr/${values[0].image}` });
+            }).catch(() => {});
+        }
         return () => { w.terminate(); };
     }, []);
     const recognize = async item => {

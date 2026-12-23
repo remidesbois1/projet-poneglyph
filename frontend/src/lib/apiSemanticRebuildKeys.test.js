@@ -6,7 +6,7 @@ vi.mock('axios', () => ({ default: { create: () => ({
 }) } }));
 vi.mock('./supabaseClient', () => ({ supabase: { auth: { getSession: mocks.session } } }));
 
-import { getEmbeddingStats, getSemanticRebuildStatus, rebuildPageSemanticData, searchSemantic } from './api';
+import { getEmbeddingStats, getSemanticRebuildStatus, rebuildPageSemanticData, searchBubbles } from './api';
 const authenticate = mocks.interceptor.mock.calls[0][0];
 const body = { id_page: 12, description: { content: 'Action', metadata: { arc: '', characters: [] } } };
 
@@ -39,7 +39,7 @@ describe('Gemini profile credentials for the Astra rebuild', () => {
     it('does not attach personal credentials to stats or search requests', () => {
         localStorage.setItem('google_api_key', 'profile-google-secret');
         getEmbeddingStats('one-piece');
-        searchSemantic('Luffy');
+        searchBubbles('Luffy');
         expect(JSON.stringify(mocks.get.mock.calls)).not.toContain('profile-google-secret');
     });
 

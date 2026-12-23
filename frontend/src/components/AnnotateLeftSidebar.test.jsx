@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import AnnotateLeftSidebar, { formatPageStatus } from './AnnotateLeftSidebar';
+import AnnotateLeftSidebar from './AnnotateLeftSidebar';
 
 const model = (overrides = {}) => ({
     key: 'lighton-3-browser',
@@ -19,6 +19,7 @@ const model = (overrides = {}) => ({
 const handlers = {
     toggleOcrModel: vi.fn(),
     onPrepareModels: vi.fn(),
+    onCancelPreparation: vi.fn(),
     onRunPageOcr: vi.fn(),
     onCancelPageOcr: vi.fn(),
     setShowApiKeyModal: vi.fn(),
@@ -34,6 +35,8 @@ const renderSidebar = (props = {}) =>
             chapterPages={[1, 2, 3]}
             navContext={{ prev: null, next: null }}
             role="Admin"
+            canUseOcr
+            canSubmit
             detectionStatus="ready"
             canRunPageOcr
             {...handlers}
@@ -60,11 +63,24 @@ describe('AnnotateLeftSidebar', () => {
             />
         );
 
-        expect(screen.getByText('lecture publique')).toBeInTheDocument();
+        expect(screen.getByText('Lecture publique')).toBeInTheDocument();
     });
 
-    it('keeps formatting authenticated workflow statuses', () => {
-        expect(formatPageStatus('pending_review')).toBe('En revue');
+    it('shows contributors the page status and description, without the OCR tools', () => {
+        renderSidebar({
+            role: 'User', canUseOcr: false, canSubmit: false, ocrModels: [model()],
+            page: { numero_page: 3, statut: 'pending_review', description: JSON.stringify({ content: 'Luffy sourit.', metadata: { arc: 'East Blue', characters: ['Luffy'] } }) },
+        });
+        expect(screen.getByText('En attente de validation')).toBeInTheDocument();
+        expect(screen.getByText('Luffy sourit.')).toBeInTheDocument();
+        expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /OCR|modèles|validation/ })).not.toBeInTheDocument();
+    });
+
+    it('explains why the page cannot be sent yet', () => {
+        renderSidebar({ submitBlocker: '1 bulle non enregistrée.' });
+        expect(screen.getByRole('button', { name: 'Envoyer en validation' })).toBeDisabled();
+        expect(screen.getByText('1 bulle non enregistrée.')).toBeInTheDocument();
     });
 
     describe('model list', () => {
@@ -88,13 +104,6 @@ describe('AnnotateLeftSidebar', () => {
 
             expect(screen.getByRole('group', { name: 'Bulles' })).toBeInTheDocument();
             expect(screen.queryByRole('group', { name: 'Page entière' })).not.toBeInTheDocument();
-        });
-
-        it('hides the model list from non-staff users', () => {
-            renderSidebar({ role: 'User', ocrModels: [model()] });
-
-            expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /OCR de la page/ })).not.toBeInTheDocument();
         });
 
         it('toggles a model by key', () => {
@@ -161,6 +170,25 @@ describe('AnnotateLeftSidebar', () => {
             expect(nextStep()).toHaveTextContent('Charger les modèles');
             fireEvent.click(nextStep());
             expect(handlers.onPrepareModels).toHaveBeenCalledTimes(1);
+        });
+
+        it('announces what will be downloaded before loading anything', () => {
+            renderSidebar({ ocrModels: [model({ status: 'load' }), model({ key: 'b', name: 'Surya', selected: false, status: 'load' })], detectionStatus: 'idle' });
+            expect(screen.getByText(/détecteur de bulles \(23 Mo\), LightOnOCR 3 \(1,7 Go\)\./)).toBeInTheDocument();
+        });
+
+        it('offers to retry a failed detector and gives the reason', () => {
+            renderSidebar({ ocrModels: [model()], detectionStatus: 'error', detectionError: 'Serveur de modèles injoignable.' });
+            expect(screen.getByRole('alert')).toHaveTextContent('Serveur de modèles injoignable.');
+            expect(nextStep()).toHaveTextContent('Réessayer le chargement');
+            fireEvent.click(nextStep());
+            expect(handlers.onPrepareModels).toHaveBeenCalledTimes(1);
+        });
+
+        it('can cancel a loading detector', () => {
+            renderSidebar({ ocrModels: [model()], detectionStatus: 'loading' });
+            fireEvent.click(screen.getByRole('button', { name: 'Annuler le chargement' }));
+            expect(handlers.onCancelPreparation).toHaveBeenCalledTimes(1);
         });
 
         it('loads models when the detector is idle', () => {

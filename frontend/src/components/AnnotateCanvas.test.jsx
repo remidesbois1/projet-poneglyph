@@ -22,22 +22,16 @@ function CanvasHarness({ imageUrl }) {
             setImageDimensions={setImageDimensions}
             containerRef={containerRef}
             imageRef={imageRef}
-            handleMouseDown={vi.fn()}
-            handleMouseMove={vi.fn()}
-            handleMouseUp={vi.fn()}
             imageUrl={imageUrl}
             isSubmitting={false}
-            rectangle={null}
             pendingAnnotation={null}
             isAutoDetecting={false}
             isShiftPressed={false}
             handleInteractionStart={vi.fn()}
-            setIsModalOpen={vi.fn()}
-            isDrawing={false}
             existingBubbles={[{ id: 1, x: 100, y: 200, w: 300, h: 400 }]}
             setHoveredBubble={vi.fn()}
             hoveredBubble={null}
-            handleEditBubble={vi.fn()}
+            onEditBubble={vi.fn()}
         />
     );
 }
@@ -66,7 +60,7 @@ describe('AnnotateCanvas secure image sizing', () => {
 
     it('re-measures bboxes after the authenticated blob enters the canvas', () => {
         const { rerender } = render(<CanvasHarness imageUrl="blob:secure-page-1" />);
-        const image = screen.getByAltText('Manga Page');
+        const image = screen.getByAltText('Page à annoter');
         Object.defineProperties(image, {
             naturalWidth: { configurable: true, value: 1000 },
             naturalHeight: { configurable: true, value: 1500 },

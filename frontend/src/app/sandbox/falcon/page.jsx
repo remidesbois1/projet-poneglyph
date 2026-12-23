@@ -34,9 +34,12 @@ export default function FalconSandbox() {
             }
         };
         w.onerror = event => { setError(event.message); setStatus('error'); };
-        fetch('/models/falcon-ocr/fixtures/examples.json').then(r => r.ok ? r.json() : []).then(values => {
-            setExamples(values); if (values[0]) setSelected({ ...values[0], url: `/models/falcon-ocr/${values[0].image}` });
-        }).catch(() => {});
+        // Reference samples are local files, never deployed.
+        if (process.env.NODE_ENV === 'development') {
+            fetch('/models/falcon-ocr/fixtures/examples.json').then(r => r.ok ? r.json() : []).then(values => {
+                setExamples(values); if (values[0]) setSelected({ ...values[0], url: `/models/falcon-ocr/${values[0].image}` });
+            }).catch(() => {});
+        }
         return () => { w.terminate(); };
     }, []);
     const recognize = async item => {

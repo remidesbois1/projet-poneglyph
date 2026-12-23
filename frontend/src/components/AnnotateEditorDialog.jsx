@@ -1,149 +1,115 @@
-import React, { useCallback, useEffect } from 'react';
-import { Badge } from "@/components/ui/badge";
+import React from 'react';
 import { Button } from "@/components/ui/button";
-import { Cpu, CloudLightning, RotateCcw } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { CloudLightning, RotateCcw } from "lucide-react";
 import DraggableWrapper from '@/components/DraggableWrapper';
 import ValidationForm from '@/components/ValidationForm';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+
+const BOX_FIELDS = [
+    { side: 'x', label: 'Gauche', size: 'w', limit: 'naturalWidth' },
+    { side: 'y', label: 'Haut', size: 'h', limit: 'naturalHeight' },
+    { side: 'w', label: 'Largeur', start: 'x', limit: 'naturalWidth' },
+    { side: 'h', label: 'Hauteur', start: 'y', limit: 'naturalHeight' },
+];
+
+/** Position and size typed as numbers: the keyboard and touch counterpart of dragging the box. */
+function BoxFields({ box, imageDimensions, onChange }) {
+    return (
+        <fieldset>
+            <legend className="mb-2 text-sm font-medium text-slate-200">Zone sur l’image (en pixels)</legend>
+            <div className="grid grid-cols-4 gap-2">
+                {BOX_FIELDS.map(({ side, label, size, start, limit }) => {
+                    const min = size ? 0 : 1;
+                    const max = Math.max(min, (imageDimensions?.[limit] ?? 0) - (box[size ?? start] ?? 0));
+                    return (
+                        <label key={side} className="text-xs text-slate-400">
+                            {label}
+                            <Input
+                                type="number"
+                                inputMode="numeric"
+                                step={5}
+                                min={min}
+                                max={max}
+                                value={box[side]}
+                                onChange={(event) => {
+                                    const value = Math.round(event.target.valueAsNumber);
+                                    if (Number.isFinite(value)) onChange({ [side]: Math.min(max, Math.max(min, value)) });
+                                }}
+                                className="mt-1 h-9 border-white/15 bg-slate-900 px-2 text-slate-50"
+                            />
+                        </label>
+                    );
+                })}
+            </div>
+        </fieldset>
+    );
+}
 
 export default function AnnotateEditorDialog({
-    isOpen,
-    setIsModalOpen,
-    setIsSubmitting,
-    isAutoDetecting,
-    setIsAutoDetecting,
-    setPendingAnnotation,
-    setDebugImageUrl,
-    setRectangle,
-    pendingAnnotation,
-    ocrSource,
-    handleSuccess,
-    processNextBubble,
-    debugImageUrl,
-    runLocalOcr,
-    handleRetryWithCloud,
-    isSubmitting = false,
+    annotation,
+    imageDimensions,
+    isReading = false,
+    isReviewing = false,
     ocrModelCount = 0,
-    isSandbox = false
+    onSave,
+    onSkip,
+    onClose,
+    onBoxChange,
+    onRead,
+    onReadWithGemini,
+    onDirtyChange,
 }) {
-    const closeEditor = useCallback(() => {
-        setPendingAnnotation(null);
-        setRectangle(null);
-        setDebugImageUrl(null);
-        setIsModalOpen(false);
-        setIsSubmitting(false);
-    }, [setDebugImageUrl, setIsModalOpen, setIsSubmitting, setPendingAnnotation, setRectangle]);
-
-    useEffect(() => {
-        if (!isOpen) return;
-
-        const handleKeyDown = (event) => {
-            if (event.key !== 'Escape') return;
-            if (isAutoDetecting) {
-                setIsAutoDetecting(false);
-            }
-            closeEditor();
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [closeEditor, isOpen, isAutoDetecting, setIsAutoDetecting]);
-
-    if (!isOpen || !pendingAnnotation) return null;
-
     return (
-        <div className="fixed inset-0 z-50 flex pointer-events-none items-center justify-center p-4">
-            <div className="sr-only">
-                <h2 id="annotation-editor-title">{"Edition de l'annotation"}</h2>
-                <p id="annotation-editor-description">{"Zone d'edition"}</p>
-            </div>
-
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
                 role="dialog"
                 aria-modal="false"
                 aria-labelledby="annotation-editor-title"
-                aria-describedby="annotation-editor-description"
                 className="pointer-events-auto w-[min(28rem,calc(100vw-2rem))]"
-                style={{
-                    background: 'transparent',
-                    backdropFilter: 'none',
-                    WebkitBackdropFilter: 'none',
-                    borderColor: 'transparent'
-                }}
             >
                 <DraggableWrapper
-                    title={
-                        <div className="flex items-center gap-2">
-                            {pendingAnnotation?.id && typeof pendingAnnotation.id !== 'string' ? "Modifier" : "Nouvelle"} annotation
-                            {ocrSource === 'local' && (
-                                <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-200 bg-emerald-50">
-                                    <Cpu className="h-3 w-3 mr-1" /> Local IA
-                                </Badge>
-                            )}
-                            {ocrSource === 'cloud' && (
-                                <Badge variant="outline" className="text-[10px] text-blue-600 border-blue-200 bg-blue-50">
-                                    <CloudLightning className="h-3 w-3 mr-1" /> Gemini
-                                </Badge>
-                            )}
-                        </div>
-                    }
-                    onClose={closeEditor}
+                    title={<span id="annotation-editor-title">{typeof annotation.id === 'number' ? 'Modifier la bulle' : 'Nouvelle bulle'}</span>}
+                    onClose={onClose}
                     className="w-full"
                     tone="dark"
                     storageKey="annotate-editor-dialog-pos"
                 >
-                    <div className="p-6">
+                    <div className="p-4 sm:p-6">
                         <ValidationForm
-                            annotationData={pendingAnnotation}
-                            onValidationSuccess={handleSuccess}
-                            isSandbox={isSandbox}
+                            key={annotation.id}
+                            annotationData={annotation}
+                            onSave={onSave}
+                            onCancel={isReviewing ? onSkip : onClose}
+                            cancelLabel={isReviewing ? 'Ignorer cette bulle' : 'Annuler'}
+                            onDirtyChange={onDirtyChange}
                             tone="dark"
-                            onCancel={() => {
-                                setPendingAnnotation(null);
-                                setDebugImageUrl(null);
-                                setIsModalOpen(false);
-                                setIsSubmitting(false);
-
-                                if (isAutoDetecting) {
-                                    setTimeout(() => processNextBubble(), 100);
-                                } else {
-                                    setRectangle(null);
-                                }
-                            }}
-                        />
-
-                        {debugImageUrl && (
-                            <div className="mt-4 flex justify-center">
-                                <img
-                                    src={debugImageUrl}
-                                    alt="Debug"
-                                    className="max-h-24 object-contain border border-white/15 shadow-sm rounded bg-[#ffffff] p-1"
-                                />
-                            </div>
-                        )}
+                        >
+                            <BoxFields box={annotation} imageDimensions={imageDimensions} onChange={onBoxChange} />
+                        </ValidationForm>
 
                         <div className="mt-4 flex flex-wrap items-center justify-center gap-2 border-t border-white/10 pt-4">
-                            {!isSandbox && ocrModelCount > 0 && (
+                            {ocrModelCount > 0 && (
                                 <Button
+                                    type="button"
                                     variant="ghost"
                                     size="sm"
-                                    disabled={isSubmitting}
-                                    className="text-xs text-slate-500 hover:text-slate-900"
-                                    onClick={() => runLocalOcr()}
+                                    disabled={isReading}
+                                    className="text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+                                    onClick={onRead}
                                 >
-                                    <><RotateCcw className="h-3 w-3 mr-1" /> Relancer les modèles OCR ({ocrModelCount})</>
+                                    <RotateCcw /> Relire avec {ocrModelCount > 1 ? `les ${ocrModelCount} modèles` : 'le modèle OCR'}
                                 </Button>
                             )}
-                            {handleRetryWithCloud && (
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button type="button" variant="outline" size="sm" disabled={isSubmitting} className="h-10 text-xs"><CloudLightning className="size-4" />Relire via API</Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end" className="z-[70]">
-                                        <DropdownMenuItem onSelect={() => handleRetryWithCloud()} className="min-h-10">Gemini</DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            )}
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={isReading}
+                                className="text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+                                onClick={onReadWithGemini}
+                            >
+                                <CloudLightning /> Relire avec Gemini
+                            </Button>
                         </div>
                     </div>
                 </DraggableWrapper>

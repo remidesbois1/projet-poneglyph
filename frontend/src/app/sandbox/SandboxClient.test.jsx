@@ -1,85 +1,71 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAnnotationInteractions } from '@/hooks/useAnnotationInteractions';
+import { DetectionProvider } from '@/context/DetectionContext';
+import { WorkerProvider } from '@/context/WorkerContext';
 import SandboxClient from './SandboxClient';
 
-vi.mock('@/hooks/useAnnotationInteractions', () => ({ useAnnotationInteractions: vi.fn(() => ({})) }));
-vi.mock('@/hooks/useAnnotationOCR', () => ({
-    useAnnotationOCR: () => ({
-        models: [],
-        toggleOcrModel: vi.fn(),
-        prepareSelectedModels: vi.fn(),
-        refreshModelAccess: vi.fn(),
-        pageModels: [],
-        runPageModel: vi.fn(),
-        runLocalOcr: vi.fn(),
-        runBackgroundOcr: vi.fn(),
-        handleRetryWithCloud: vi.fn(),
-    }),
-}));
-vi.mock('@/hooks/useAnnotationDetection', () => ({
-    useAnnotationDetection: () => ({
-        isAutoDetecting: false,
-        setIsAutoDetecting: vi.fn(),
-        queueLength: 0,
-        detectionStatus: 'ready',
-        loadDetectionModel: vi.fn(),
-        detectionProgress: 100,
-        isPageOcrRunning: false,
-        runPageOcr: vi.fn(),
-        cancelPageOcr: vi.fn(),
-        processNextBubble: vi.fn(),
-    }),
-}));
-vi.mock('@/hooks/useAnnotationMetadata', () => ({ useAnnotationMetadata: () => ({}) }));
-vi.mock('@/components/AnnotateLeftSidebar', () => ({ default: () => null }));
-vi.mock('@/components/AnnotateCanvas', () => ({ default: () => null }));
-vi.mock('@/components/AnnotateMetadataModal', () => ({ default: () => null }));
+vi.mock('@/hooks/useAiModelConfig', () => ({ useAiModelConfig: () => ({}) }));
 vi.mock('@/components/LocalOcrStatusIndicator', () => ({ default: () => null }));
 vi.mock('@/components/AiAccessDialog', () => ({ default: () => null }));
-vi.mock('@/components/AnnotateEditorDialog', () => ({
-    default: ({ handleSuccess, isOpen, pendingAnnotation }) => (
-        <>
-            <button onClick={() => handleSuccess({
-                id: 'local-bubble', texte_propose: 'Une annotation locale',
-                statut: 'Proposé', id_user_createur: 'sandbox-user',
-            })}>Ajouter le résultat OCR</button>
-            {isOpen && <p>Édition : {pendingAnnotation.texte_propose}</p>}
-        </>
-    ),
-}));
 
-describe('Sandbox annotation permissions', () => {
+function openFirstSample() {
+    render(<WorkerProvider><DetectionProvider><SandboxClient /></DetectionProvider></WorkerProvider>);
+    fireEvent.click(screen.getAllByRole('button', { name: /Ouvrir la planche/ })[0]);
+    const image = screen.getByAltText('Page à annoter');
+    Object.defineProperties(image, { naturalWidth: { value: 800 }, naturalHeight: { value: 1200 } });
+    image.getBoundingClientRect = () => ({ width: 400, height: 600 });
+    fireEvent.load(image);
+}
+function addBubble(text) {
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une zone' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nouvelle bulle' });
+    fireEvent.change(within(dialog).getByRole('spinbutton', { name: 'Gauche' }), { target: { value: '40' } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Texte de la bulle' }), { target: { value: text } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Valider' }));
+}
+
+describe('Sandbox', () => {
     beforeEach(() => {
         localStorage.setItem('poneglyph-sandbox-guide-seen', 'true');
-        vi.clearAllMocks();
+        vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     });
-
     afterEach(() => {
-        localStorage.removeItem('poneglyph-sandbox-guide-seen');
+        localStorage.clear();
+        vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
 
-    it('renders, edits and deletes a local annotation with reordering enabled', async () => {
-        render(<SandboxClient />);
-        fireEvent.click(screen.getByRole('button', { name: 'Choisir l’extrait 1 de démonstration' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Ajouter le résultat OCR' }));
+    it('adds, edits, orders and deletes a local bubble with the keyboard only', () => {
+        openFirstSample();
+        addBubble('Bonjour');
+        addBubble('Salut');
+        const [first] = screen.getAllByRole('listitem').filter(item => within(item).queryByText('Bonjour'));
+        expect(within(first).getByRole('button', { name: 'Déplacer la bulle 1' })).toBeEnabled();
+        // 40 px on a page displayed at half its size.
+        expect(screen.getByText('#1').parentElement.style.left).toBe('20px');
 
-        const item = await screen.findByRole('listitem');
-        expect(within(item).getByText('Une annotation locale')).toBeInTheDocument();
-        expect(within(item).getByRole('button', { name: 'Déplacer la bulle 1' })).toBeEnabled();
-        fireEvent.click(within(item).getByTitle('Modifier'));
-        expect(screen.getByText('Édition : Une annotation locale')).toBeInTheDocument();
+        fireEvent.click(within(first).getByRole('button', { name: 'Modifier la bulle 1' }));
+        const dialog = screen.getByRole('dialog', { name: 'Modifier la bulle' });
+        fireEvent.change(within(dialog).getByRole('textbox', { name: 'Texte de la bulle' }), { target: { value: 'Bonsoir' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Mettre à jour' }));
+        expect(screen.getByText('Bonsoir')).toBeInTheDocument();
 
         vi.spyOn(window, 'confirm').mockReturnValue(true);
-        fireEvent.click(within(item).getByTitle('Supprimer'));
-        expect(screen.getByText('Aucune annotation')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Supprimer la bulle 1' }));
+        expect(screen.queryByText('Bonsoir')).not.toBeInTheDocument();
+        expect(screen.getByText('Salut')).toBeInTheDocument();
     });
 
-    it('allows geometry edits for local bubbles', () => {
-        render(<SandboxClient />);
-        const options = useAnnotationInteractions.mock.lastCall[0];
-        expect(options.canEditBubble({ id: 'local-bubble' })).toBe(true);
+    it('asks before leaving a page that holds annotations', () => {
+        openFirstSample();
+        addBubble('Bonjour');
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Changer de page' }));
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(screen.getByText('Bonjour')).toBeInTheDocument();
+        confirm.mockReturnValue(true);
+        fireEvent.click(screen.getByRole('button', { name: 'Changer de page' }));
+        expect(screen.getByText('Pages de démonstration')).toBeInTheDocument();
     });
 });

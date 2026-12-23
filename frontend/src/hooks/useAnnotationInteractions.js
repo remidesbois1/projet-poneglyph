@@ -1,246 +1,175 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
-import { updateBubbleGeometry } from '@/lib/api';
-import { toast } from 'sonner';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+const MIN_DRAWN_SIZE = 10; // screen pixels
+const CAPTURE_DISTANCE = 4;
+const MIN_BOX_SIZE = 20; // image pixels
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** The box after dragging it, or one of its handles (n, s, e, w and their corners), by (dx, dy) image pixels. */
+function transformBox({ type, handle, box }, dx, dy, image) {
+    const { naturalWidth: imageWidth, naturalHeight: imageHeight } = image;
+    if (type === 'move') {
+        return {
+            ...box,
+            x: clamp(Math.round(box.x + dx), 0, Math.max(0, imageWidth - box.w)),
+            y: clamp(Math.round(box.y + dy), 0, Math.max(0, imageHeight - box.h)),
+        };
+    }
+    let left = box.x;
+    let top = box.y;
+    let right = box.x + box.w;
+    let bottom = box.y + box.h;
+    if (handle.includes('w')) left = clamp(Math.round(left + dx), 0, right - MIN_BOX_SIZE);
+    if (handle.includes('e')) right = clamp(Math.round(right + dx), left + MIN_BOX_SIZE, imageWidth);
+    if (handle.includes('n')) top = clamp(Math.round(top + dy), 0, bottom - MIN_BOX_SIZE);
+    if (handle.includes('s')) bottom = clamp(Math.round(bottom + dy), top + MIN_BOX_SIZE, imageHeight);
+    return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/**
+ * Pointer (mouse, touch, pen) drawing and moving of boxes, in image pixels.
+ * `onDraw(box)` receives a new box. `onMove(bubble, box)` follows a drag and `onMoveEnd(bubble, box)`
+ * ends it, `bubble` being null for the annotation open in the editor.
+ */
 export function useAnnotationInteractions({
     containerRef,
     imageRef,
-    imageDimensions,
-    existingBubbles,
-    setExistingBubbles,
-    pendingAnnotation,
-    setPendingAnnotation,
-    setRectangle,
     canEdit,
     canEditBubble = () => false,
-    isMobile,
-    isSubmitting,
-    showApiKeyModal,
-    showDescModal,
-    onUpdateGeometry
+    disabled = false,
+    onDraw,
+    onMove,
+    onMoveEnd
 }) {
-    const [isDrawing, setIsDrawing] = useState(false);
-    const [startPoint, setStartPoint] = useState(null);
-    const [endPoint, setEndPoint] = useState(null);
+    const [drawing, setDrawing] = useState(null);
     const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
     const [isShiftPressed, setIsShiftPressed] = useState(false);
-    const [activeInteraction, setActiveInteraction] = useState({ 
-        type: null, 
-        handle: null, 
-        startX: 0, 
-        startY: 0, 
-        initialBox: null, 
-        targetId: null 
-    });
+    const [interaction, setInteraction] = useState(null);
     const [hoveredBubble, setHoveredBubble] = useState(null);
 
     useEffect(() => {
-        const handleKeyDown = (e) => { if (e.key === 'Shift') setIsShiftPressed(true); };
-        const handleKeyUp = (e) => { if (e.key === 'Shift') setIsShiftPressed(false); };
+        const handleKey = (event) => { if (event.key === 'Shift') setIsShiftPressed(event.type === 'keydown'); };
         const handleBlur = () => setIsShiftPressed(false);
 
-        window.addEventListener('keydown', handleKeyDown);
-        window.addEventListener('keyup', handleKeyUp);
+        window.addEventListener('keydown', handleKey);
+        window.addEventListener('keyup', handleKey);
         window.addEventListener('blur', handleBlur);
-
         return () => {
-            window.removeEventListener('keydown', handleKeyDown);
-            window.removeEventListener('keyup', handleKeyUp);
+            window.removeEventListener('keydown', handleKey);
+            window.removeEventListener('keyup', handleKey);
             window.removeEventListener('blur', handleBlur);
         };
     }, []);
 
     const getContainerCoords = useCallback((event) => {
-        const container = containerRef.current;
-        if (!container) return null;
-        const rect = container.getBoundingClientRect();
-        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        const rect = containerRef.current?.getBoundingClientRect();
+        // A captured pointer keeps reporting positions outside the page.
+        return rect ? {
+            x: clamp(event.clientX - rect.left, 0, rect.width),
+            y: clamp(event.clientY - rect.top, 0, rect.height),
+        } : null;
     }, [containerRef]);
 
-    const handleMouseDown = useCallback((event) => {
-        if (!canEdit || isMobile) return;
-        if (isSubmitting || showApiKeyModal || showDescModal) return;
-
+    const handlePointerDown = useCallback((event) => {
+        if (!canEdit || disabled || event.button || drawing) return;
+        const start = getContainerCoords(event);
+        if (!start) return;
         event.preventDefault();
-        setIsDrawing(true);
+        setDrawing({ pointerId: event.pointerId, start, end: start });
+    }, [canEdit, disabled, drawing, getContainerCoords]);
+
+    const handlePointerMove = useCallback((event) => {
         const coords = getContainerCoords(event);
-        setStartPoint(coords);
-        setEndPoint(coords);
-        setRectangle(null);
-        setPendingAnnotation(null);
-    }, [canEdit, isMobile, isSubmitting, showApiKeyModal, showDescModal, getContainerCoords, setRectangle, setPendingAnnotation]);
-
-    const handleMouseMove = useCallback((event) => {
-        const coords = getContainerCoords(event);
-        if (coords) setMousePos(coords);
-        if (!isDrawing) return;
-        event.preventDefault();
-        setEndPoint(coords);
-    }, [isDrawing, getContainerCoords]);
-
-    const handleMouseUp = useCallback((event) => {
-        if (isDrawing) {
-            event.preventDefault();
-            setIsDrawing(false);
-
-            const imageEl = imageRef.current;
-            if (!imageEl || !startPoint || !endPoint || imageEl.naturalWidth === 0) return;
-
-            const scale = imageEl.naturalWidth / imageEl.offsetWidth;
-            const currentEndPoint = getContainerCoords(event) || endPoint;
-
-            const unscaledRect = {
-                x: Math.min(startPoint.x, currentEndPoint.x),
-                y: Math.min(startPoint.y, currentEndPoint.y),
-                w: Math.abs(startPoint.x - currentEndPoint.x),
-                h: Math.abs(startPoint.y - currentEndPoint.y),
-            };
-
-            if (unscaledRect.w > 10 && unscaledRect.h > 10) {
-                setRectangle({
-                    x: Math.round(unscaledRect.x * scale),
-                    y: Math.round(unscaledRect.y * scale),
-                    w: Math.round(unscaledRect.w * scale),
-                    h: Math.round(unscaledRect.h * scale),
-                });
-            } else {
-                setStartPoint(null);
-                setEndPoint(null);
-            }
+        if (!coords) return;
+        setMousePos(coords);
+        if (!drawing || event.pointerId !== drawing.pointerId) return;
+        // Capturing on the first move only: an immediate capture would swallow clicks on the bubbles.
+        if (Math.hypot(coords.x - drawing.start.x, coords.y - drawing.start.y) > CAPTURE_DISTANCE) {
+            event.currentTarget?.setPointerCapture?.(event.pointerId);
         }
+        setDrawing({ ...drawing, end: coords });
+    }, [drawing, getContainerCoords]);
 
-        if (activeInteraction.type) {
-            const { targetId } = activeInteraction;
+    const handlePointerUp = useCallback((event) => {
+        if (!drawing || event.pointerId !== drawing.pointerId) return;
+        setDrawing(null);
+        const image = imageRef.current;
+        if (!image?.naturalWidth || !image.offsetWidth) return;
 
-            if (targetId) {
-                const currentBox = existingBubbles.find(b => b.id === targetId);
-
-                if (currentBox) {
-                    const geometry = {
-                        x: currentBox.x,
-                        y: currentBox.y,
-                        w: currentBox.w,
-                        h: currentBox.h
-                    };
-                    if (onUpdateGeometry) {
-                        onUpdateGeometry(targetId, geometry);
-                    } else {
-                        updateBubbleGeometry(targetId, geometry)
-                            .then(() => {
-                                toast.success("Position mise à jour");
-                            })
-                            .catch(err => {
-                                console.error("Erreur update geometry:", err);
-                                toast.error("Erreur lors de la mise à jour de la position");
-                            });
-                    }
-                }
-            } 
-            setActiveInteraction({ type: null, handle: null, startX: 0, startY: 0, initialBox: null, targetId: null });
-        }
-    }, [isDrawing, imageRef, startPoint, endPoint, getContainerCoords, setRectangle, activeInteraction, existingBubbles, onUpdateGeometry]);
-
-    const handleInteractionStart = useCallback((e, type, handle = null, targetBubble = null) => {
-        if (!canEdit || isMobile) return;
-        e.stopPropagation();
-        e.preventDefault();
-
-        const bubbleToUse = targetBubble || pendingAnnotation;
-        if (!bubbleToUse) return;
-        if (bubbleToUse.id && !canEditBubble(bubbleToUse)) return;
-
-        setActiveInteraction({
-            type,
-            handle,
-            startX: e.clientX,
-            startY: e.clientY,
-            targetId: bubbleToUse.id || null,
-            initialBox: {
-                x: bubbleToUse.x,
-                y: bubbleToUse.y,
-                w: bubbleToUse.w,
-                h: bubbleToUse.h
-            }
+        const end = getContainerCoords(event) || drawing.end;
+        const width = Math.abs(drawing.start.x - end.x);
+        const height = Math.abs(drawing.start.y - end.y);
+        if (width <= MIN_DRAWN_SIZE || height <= MIN_DRAWN_SIZE) return;
+        const scale = image.naturalWidth / image.offsetWidth;
+        onDraw({
+            x: Math.round(Math.min(drawing.start.x, end.x) * scale),
+            y: Math.round(Math.min(drawing.start.y, end.y) * scale),
+            w: Math.round(width * scale),
+            h: Math.round(height * scale),
         });
-    }, [canEdit, canEditBubble, isMobile, pendingAnnotation]);
+    }, [drawing, getContainerCoords, imageRef, onDraw]);
+
+    const handlePointerCancel = useCallback(() => setDrawing(null), []);
+
+    /** Starts moving (`move`) or resizing (`resize` with a handle) a saved bubble, or the open annotation (`null`). */
+    const handleInteractionStart = useCallback((event, type, handle, bubble, box) => {
+        if (!canEdit || event.button || (bubble && !canEditBubble(bubble))) return;
+        event.stopPropagation();
+        event.preventDefault();
+        setInteraction({
+            type, handle, bubble,
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            box: { x: box.x, y: box.y, w: box.w, h: box.h },
+        });
+    }, [canEdit, canEditBubble]);
+
+    const callbacks = useRef({ onMove, onMoveEnd });
+    useEffect(() => { callbacks.current = { onMove, onMoveEnd }; });
 
     useEffect(() => {
-        if (!activeInteraction.type) return;
+        if (!interaction) return undefined;
+        const { bubble, box: initialBox, pointerId } = interaction;
+        let box = initialBox;
 
-        const handleGlobalMouseMove = (e) => {
-            if (!activeInteraction.type || !imageRef.current || !imageDimensions) return;
-
-            const scale = imageRef.current.naturalWidth / imageRef.current.offsetWidth;
-            const dx = (e.clientX - activeInteraction.startX) * scale;
-            const dy = (e.clientY - activeInteraction.startY) * scale;
-
-            const { initialBox, type, handle, targetId } = activeInteraction;
-            let newBox = { ...initialBox };
-
-            if (type === 'move') {
-                newBox.x = Math.round(initialBox.x + dx);
-                newBox.y = Math.round(initialBox.y + dy);
-            } else if (type === 'resize') {
-                if (handle.includes('e')) newBox.w = Math.max(20, Math.round(initialBox.w + dx));
-                if (handle.includes('s')) newBox.h = Math.max(20, Math.round(initialBox.h + dy));
-                if (handle.includes('w')) {
-                    const nextW = Math.round(initialBox.w - dx);
-                    if (nextW > 20) {
-                        newBox.x = Math.round(initialBox.x + dx);
-                        newBox.w = nextW;
-                    }
-                }
-                if (handle.includes('n')) {
-                    const nextH = Math.round(initialBox.h - dy);
-                    if (nextH > 20) {
-                        newBox.y = Math.round(initialBox.y + dy);
-                        newBox.h = nextH;
-                    }
-                }
-            }
-
-            newBox.x = Math.max(0, Math.min(newBox.x, imageRef.current.naturalWidth - newBox.w));
-            newBox.y = Math.max(0, Math.min(newBox.y, imageRef.current.naturalHeight - newBox.h));
-            newBox.w = Math.min(newBox.w, imageRef.current.naturalWidth - newBox.x);
-            newBox.h = Math.min(newBox.h, imageRef.current.naturalHeight - newBox.y);
-
-            if (targetId) {
-                setExistingBubbles(prev => prev.map(b => b.id === targetId ? { ...b, ...newBox } : b));
-                if (pendingAnnotation?.id === targetId) {
-                    setPendingAnnotation(prev => ({ ...prev, ...newBox }));
-                }
-            } else {
-                setPendingAnnotation(prev => ({ ...prev, ...newBox }));
-                setRectangle(newBox);
-            }
+        const handleMove = (event) => {
+            const image = imageRef.current;
+            if (event.pointerId !== pointerId || !image?.offsetWidth) return;
+            const scale = image.naturalWidth / image.offsetWidth;
+            box = transformBox(interaction, (event.clientX - interaction.startX) * scale, (event.clientY - interaction.startY) * scale, image);
+            callbacks.current.onMove(bubble, box);
+        };
+        const handleEnd = (event) => {
+            if (event.pointerId !== pointerId) return;
+            setInteraction(null);
+            if (event.type === 'pointercancel') callbacks.current.onMove(bubble, initialBox);
+            else if (['x', 'y', 'w', 'h'].some(side => box[side] !== initialBox[side])) callbacks.current.onMoveEnd(bubble, box);
         };
 
-        const handleGlobalMouseUp = (e) => {
-            handleMouseUp(e);
-        };
-
-        window.addEventListener('mousemove', handleGlobalMouseMove);
-        window.addEventListener('mouseup', handleGlobalMouseUp);
-
+        window.addEventListener('pointermove', handleMove);
+        window.addEventListener('pointerup', handleEnd);
+        window.addEventListener('pointercancel', handleEnd);
         return () => {
-            window.removeEventListener('mousemove', handleGlobalMouseMove);
-            window.removeEventListener('mouseup', handleGlobalMouseUp);
+            window.removeEventListener('pointermove', handleMove);
+            window.removeEventListener('pointerup', handleEnd);
+            window.removeEventListener('pointercancel', handleEnd);
         };
-    }, [activeInteraction, imageDimensions, imageRef, handleMouseUp, pendingAnnotation, setExistingBubbles, setPendingAnnotation, setRectangle]);
+    }, [imageRef, interaction]);
 
     return {
-        isDrawing,
-        startPoint,
-        endPoint,
+        drawing,
         mousePos,
         isShiftPressed,
         hoveredBubble,
         setHoveredBubble,
-        handleMouseDown,
-        handleMouseMove,
-        handleMouseUp,
+        handlePointerDown,
+        handlePointerMove,
+        handlePointerUp,
+        handlePointerCancel,
         handleInteractionStart
     };
 }

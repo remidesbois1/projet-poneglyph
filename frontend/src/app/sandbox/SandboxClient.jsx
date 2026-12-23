@@ -4,18 +4,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { arrayMove } from '@dnd-kit/sortable';
-import { useAnnotationInteractions } from '@/hooks/useAnnotationInteractions';
-import { useAnnotationOCR } from '@/hooks/useAnnotationOCR';
-import { useAnnotationDetection } from '@/hooks/useAnnotationDetection';
-import { useAnnotationMetadata } from '@/hooks/useAnnotationMetadata';
+import { useAnnotationEditor } from '@/hooks/useAnnotationEditor';
 import { Dialog } from "@/components/ui/dialog";
 import {
     ArrowLeft,
     ArrowRight,
     BookOpen,
     Check,
-    ExternalLink,
     FileImage,
+    Images,
+    Settings2,
     Upload,
     X,
 } from "lucide-react";
@@ -24,23 +22,14 @@ import AnnotateLeftSidebar from '@/components/AnnotateLeftSidebar';
 import AnnotateCanvas from '@/components/AnnotateCanvas';
 import AnnotateAnnotationSidebar from '@/components/AnnotateAnnotationSidebar';
 import AnnotateEditorDialog from '@/components/AnnotateEditorDialog';
-import AnnotateMetadataModal from '@/components/AnnotateMetadataModal';
 import LocalOcrStatusIndicator from '@/components/LocalOcrStatusIndicator';
 import AiAccessDialog from '@/components/AiAccessDialog';
+import { SANDBOX_SAMPLES } from './samples';
 
 const PONEGLYPH_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const GLENAT_BOOK_URL = 'https://www.glenat.com/glenat-manga/one-piece-edition-originale-tome-01-9782723488525/';
 const SANDBOX_GUIDE_STORAGE_KEY = 'poneglyph-sandbox-guide-seen';
 // Sandbox annotations belong to the current local session and remain editable.
 const canEditSandboxBubble = () => true;
-
-const GLENAT_DEMO_PAGES = [18, 22, 24, 48].map((pageNumber) => {
-    return {
-        id: `glenat-${pageNumber}`,
-        pageNumber,
-        imageUrl: `/api/sandbox/glenat-page?page=${pageNumber}`,
-    };
-});
 
 function generateSlots(count, seed = 12345) {
     const slots = [];
@@ -69,7 +58,7 @@ function PoneglyphBackground({ count = 20, seed = 0 }) {
 
     React.useEffect(() => {
         const timers = [];
-        glyphs.forEach((_, i) => {
+        Array.from({ length: count }, (_, i) => i).forEach((i) => {
             const cycle = () => {
                 const delay = 500 + Math.random() * 3500;
                 const fadeIn = setTimeout(() => {
@@ -91,7 +80,7 @@ function PoneglyphBackground({ count = 20, seed = 0 }) {
             cycle();
         });
         return () => timers.forEach(t => clearTimeout(t));
-    }, []);
+    }, [count]);
 
     return (
         <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
@@ -136,7 +125,7 @@ function SandboxGuide({ open, stepIndex, onStepChange, onClose, targets, isMobil
                 target: 'annotations',
                 eyebrow: '03 · Vérifier',
                 title: 'La liste de résultats',
-                description: 'Retrouvez toutes les bulles détectées, réordonnez-les par glisser-déposer, copiez leur texte ou ouvrez-les pour les corriger.',
+                description: 'Retrouvez toutes les bulles, réordonnez-les par glisser-déposer ou ouvrez-les pour les corriger.',
             },
             {
                 target: 'editorToolbar',
@@ -150,13 +139,13 @@ function SandboxGuide({ open, stepIndex, onStepChange, onClose, targets, isMobil
             target: 'editorToolbar',
             eyebrow: '01 · Repérer l’écran',
             title: 'Votre page est prête',
-            description: 'Cette barre rappelle la source et le format de la page. Sur ordinateur, le panneau de contrôle permet aussi de choisir les modèles et de lancer l’OCR de la page.',
+            description: '« Outils » ouvre le choix des modèles et l’OCR de la page. « Changer de page » revient au choix des planches.',
         },
         {
             target: 'canvas',
             eyebrow: '02 · Annoter',
             title: 'Dessinez directement sur la page',
-            description: 'Tracez un rectangle autour d’une bulle pour la reconnaître. Le canvas s’adapte automatiquement à la taille de votre écran.',
+            description: 'Tracez un rectangle au doigt autour d’une bulle, ou touchez « Ajouter une zone » et réglez sa position.',
         },
         {
             target: 'annotations',
@@ -320,24 +309,13 @@ function SandboxGuide({ open, stepIndex, onStepChange, onClose, targets, isMobil
 
 export default function SandboxClient() {
     const [page, setPage] = useState(null);
-    const [existingBubbles, setExistingBubbles] = useState([]);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [loadingText, setLoadingText] = useState("Analyse en cours...");
-    const [pendingAnnotation, setPendingAnnotation] = useState(null);
-    const [rectangle, setRectangle] = useState(null);
-    const [imageDimensions, setImageDimensions] = useState(null);
-    const [ocrSource, setOcrSource] = useState(null);
-    const [debugImageUrl, setDebugImageUrl] = useState(null);
-    const [showApiKeyModal, setShowApiKeyModal] = useState(false);
-    const [showDescModal, setShowDescModal] = useState(false);
-    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [bubbles, setBubbles] = useState([]);
     const [imageUrl, setImageUrl] = useState(null);
     const [isGuideOpen, setIsGuideOpen] = useState(false);
     const [guideStep, setGuideStep] = useState(0);
     const [sampleLoadState, setSampleLoadState] = useState({});
+    const [showMobileTools, setShowMobileTools] = useState(false);
 
-    const containerRef = useRef(null);
-    const imageRef = useRef(null);
     const fileInputRef = useRef(null);
     const editorToolbarRef = useRef(null);
     const editorSidebarRef = useRef(null);
@@ -385,11 +363,11 @@ export default function SandboxClient() {
         setIsGuideOpen(true);
     };
 
-    const setSandboxImageUrl = (nextUrl) => {
-        setImageUrl((previousUrl) => {
-            if (previousUrl?.startsWith('blob:')) URL.revokeObjectURL(previousUrl);
-            return nextUrl;
-        });
+    const openPage = (nextPage) => {
+        setImageUrl(nextPage.url_image);
+        setPage({ statut: 'not_started', ...nextPage });
+        setBubbles([]);
+        setIsGuideOpen(false);
     };
 
     const handleImageUpload = (file) => {
@@ -397,46 +375,13 @@ export default function SandboxClient() {
             toast.error("Veuillez sélectionner une image valide.");
             return;
         }
-        const url = URL.createObjectURL(file);
-        setSandboxImageUrl(url);
-        setPage({
-            id: 'sandbox-upload',
-            url_image: url,
-            statut: 'not_started',
-            numero_page: 0,
-            description: null,
-            source_label: 'Image importée',
-            source_url: null,
-        });
-        setExistingBubbles([]);
-        setRectangle(null);
-        setPendingAnnotation(null);
-        setDebugImageUrl(null);
-        setImageDimensions(null);
-        setOcrSource(null);
-        setIsGuideOpen(false);
+        openPage({ id: `sandbox-upload-${crypto.randomUUID()}`, url_image: URL.createObjectURL(file), numero_page: 1, source_label: 'Image importée' });
         toast.success("Image chargée ! Prêt pour l’annotation.");
     };
 
-    const handleGlenatPageSelect = (demoPage) => {
-        setSandboxImageUrl(demoPage.imageUrl);
-        setPage({
-            id: `sandbox-${demoPage.id}`,
-            url_image: demoPage.imageUrl,
-            statut: 'not_started',
-            numero_page: demoPage.pageNumber,
-            description: null,
-            source_label: 'Glénat · liseuse',
-            source_url: GLENAT_BOOK_URL,
-        });
-        setExistingBubbles([]);
-        setRectangle(null);
-        setPendingAnnotation(null);
-        setDebugImageUrl(null);
-        setImageDimensions(null);
-        setOcrSource(null);
-        setIsGuideOpen(false);
-        toast.success('Extrait sélectionné. Prêt pour l’annotation.');
+    const handleSampleSelect = (sample, index) => {
+        openPage({ id: `sandbox-${sample.id}`, url_image: sample.imageUrl, numero_page: index + 1, source_label: 'Planche de démonstration' });
+        toast.success('Planche sélectionnée. Prêt pour l’annotation.');
     };
 
     const onDrop = (e) => {
@@ -445,134 +390,45 @@ export default function SandboxClient() {
         handleImageUpload(file);
     };
 
-    const {
-        formData, setFormData, charInput, setCharInput,
-        isSavingDesc, isGeneratingAI, tabMode, setTabMode, jsonInput,
-        jsonError, handleJsonChange, handleSaveDescription, handleGenerateAI,
-    } = useAnnotationMetadata({
-        page, setPage, pageId: 'sandbox', imageRef, showDescModal, setShowDescModal, setShowApiKeyModal,
-        onSaveDescription: async (payload) => {
-            setPage(prev => ({ ...prev, description: JSON.stringify(payload) }));
-            return { data: { success: true } };
+    const replaceBubble = (id, change) => setBubbles(current => current.map(bubble => (bubble.id === id ? { ...bubble, ...change } : bubble)));
+    const editor = useAnnotationEditor({
+        pageKey: imageUrl,
+        canEdit: true,
+        canEditBubble: canEditSandboxBubble,
+        bubbles,
+        onSave: ({ id, x, y, w, h, texte_propose }) => {
+            const content = { x, y, w, h, texte_propose };
+            if (typeof id === 'number') replaceBubble(id, content);
+            else setBubbles(current => [...current, { ...content, id: Math.max(0, ...current.map(bubble => bubble.id)) + 1, statut: 'Proposé' }]);
         },
-        onFetchSuggestions: async () => ({ data: { arcs: [], characters: [] } })
+        onMoveBubble: (bubble, box) => replaceBubble(bubble.id, box),
+        onMoveBubbleEnd: () => {},
+        isSandbox: true,
+        allowPageModels: true,
     });
 
-    const {
-        models: ocrModels, toggleOcrModel, prepareSelectedModels, refreshModelAccess,
-        pageModels, runPageModel, runLocalOcr, runBackgroundOcr,
-        handleRetryWithCloud
-    } = useAnnotationOCR({
-        imageRef, pageId: imageUrl, rectangle, pendingAnnotation, setPendingAnnotation,
-        setIsSubmitting, setLoadingText, setIsModalOpen, setOcrSource,
-        setDebugImageUrl, setShowApiKeyModal, isSandbox: true, allowPageModels: true
-    });
-
-    const {
-        isAutoDetecting, setIsAutoDetecting, queueLength, detectionStatus,
-        loadDetectionModel, detectionProgress, isPageOcrRunning, runPageOcr,
-        cancelPageOcr, processNextBubble
-    } = useAnnotationDetection({
-        imageRef, pageId: imageUrl, existingBubbles, setRectangle, setPendingAnnotation, setDebugImageUrl,
-        runLocalOcr, runBackgroundOcr, runPageModel, pageModels
-    });
-
-    const prepareOcrModels = () => {
-        loadDetectionModel();
-        prepareSelectedModels();
+    const leavePage = () => {
+        const isEmpty = bubbles.length === 0 && !editor.hasUnsavedWork;
+        if (!isEmpty && !window.confirm('Changer de page ? Les annotations de cette session seront perdues.')) return;
+        setPage(null);
+        setImageUrl(null);
+        setBubbles([]);
+        setShowMobileTools(false);
     };
 
-    // Keys and the ChatGPT session are edited in the API dialog.
-    useEffect(() => {
-        if (!showApiKeyModal) void refreshModelAccess();
-    }, [refreshModelAccess, showApiKeyModal]);
-
-    const {
-        isDrawing, startPoint, endPoint, mousePos, isShiftPressed,
-        hoveredBubble, setHoveredBubble, handleMouseDown, handleMouseMove,
-        handleMouseUp, handleInteractionStart
-    } = useAnnotationInteractions({
-        containerRef, imageRef, imageDimensions, existingBubbles, setExistingBubbles,
-        pendingAnnotation, setPendingAnnotation, setRectangle, canEdit: true, canEditBubble: canEditSandboxBubble, isMobile,
-        pageStatus: 'not_started', isSubmitting: isSubmitting || isPageOcrRunning, showApiKeyModal, showDescModal,
-        onUpdateGeometry: (targetId, geometry) => {
-            setExistingBubbles(prev => prev.map(b => b.id === targetId ? { ...b, ...geometry } : b));
-            toast.success("Position mise à jour");
-        }
-    });
-
-    useEffect(() => {
-        if (isAutoDetecting) return;
-        if (rectangle && imageRef.current) {
-            const analysisData = { id: Date.now(), id_page: 'sandbox', ...rectangle, texte_propose: '' };
-            setPendingAnnotation(analysisData);
-            setDebugImageUrl(null);
-            runLocalOcr(analysisData);
-        }
-    }, [rectangle, isAutoDetecting]);
-
-    const handleSaveApiKey = (key) => {
-        localStorage.setItem('google_api_key', key);
-        setShowApiKeyModal(false);
-        if (pendingAnnotation) handleRetryWithCloud();
-        if (showDescModal) handleSaveDescription();
-    };
-
-    const handleEditBubble = (bubble) => {
-        if (isMobile) return;
-        setPendingAnnotation(bubble);
-        setIsModalOpen(true);
-    };
-
-    const handleDeleteBubble = (bubbleId) => {
+    const handleDeleteBubble = (bubble) => {
         if (window.confirm("Supprimer cette annotation locale ?")) {
-            setExistingBubbles(prev => prev.filter(b => b.id !== bubbleId));
-            toast.success("Annotation supprimée.");
+            setBubbles(current => current.filter(({ id }) => id !== bubble.id));
         }
     };
 
-    const handleSuccess = (newData, tempId = null) => {
-        const isOptimistic = !!newData?.isOptimistic;
-        const isBackgroundResult = !!tempId;
-
-        if (isOptimistic) {
-            setPendingAnnotation(null);
-            setDebugImageUrl(null);
-            setIsModalOpen(false);
-            if (isAutoDetecting) {
-                setTimeout(() => processNextBubble(), 100);
-            } else {
-                setRectangle(null);
-            }
-        }
-
-        if (newData) {
-            setExistingBubbles(prev => {
-                const results = [...prev];
-                const idx = results.findIndex(b => b.id === newData.id || (tempId && b.id === tempId));
-
-                if (idx !== -1) {
-                    results[idx] = { ...results[idx], ...newData };
-                    if (isBackgroundResult) results[idx].isOptimistic = false;
-                } else if (!isBackgroundResult) {
-                    results.push({ ...newData, id: newData.id || Date.now() });
-                }
-
-                return results.sort((a, b) => (a.order || 0) - (b.order || 0));
-            });
-        }
-    };
-
-    const handleDragEnd = (event) => {
-        const { active, over } = event;
-        if (active && over && active.id !== over.id) {
-            setExistingBubbles((bubbles) => {
-                const oldIndex = bubbles.findIndex(b => b.id === active.id);
-                const newIndex = bubbles.findIndex(b => b.id === over.id);
-                const newOrder = arrayMove(bubbles, oldIndex, newIndex);
-                return newOrder.map((b, index) => ({ ...b, order: index + 1 }));
-            });
-        }
+    const handleDragEnd = ({ active, over }) => {
+        if (!over || active.id === over.id) return;
+        setBubbles(current => arrayMove(
+            current,
+            current.findIndex(({ id }) => id === active.id),
+            current.findIndex(({ id }) => id === over.id)
+        ));
     };
 
     if (!page) {
@@ -596,28 +452,21 @@ export default function SandboxClient() {
 
                 <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-10 sm:px-6 lg:gap-8 lg:px-8 lg:pb-14">
                     <section className="poneglyph-panel rounded-[2rem] p-5 sm:p-7">
-                        <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">Pages de démonstration</h2>
-                                </div>
-                                <p className="mt-1.5 text-xs text-slate-400">Des extraits chargés depuis la liseuse Glénat.</p>
-                            </div>
-                            <a href={GLENAT_BOOK_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400 underline decoration-white/20 underline-offset-4 transition hover:text-[#bcd6ff]">
-                                Voir sur Glénat <ExternalLink size={12} />
-                            </a>
+                        <div className="mb-5">
+                            <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">Pages de démonstration</h2>
+                            <p className="mt-1.5 text-xs text-slate-400">Des planches originales, dessinées pour ce site.</p>
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            {GLENAT_DEMO_PAGES.map((demoPage, demoIndex) => {
-                                const imageState = sampleLoadState[demoPage.id];
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {SANDBOX_SAMPLES.map((sample, sampleIndex) => {
+                                const imageState = sampleLoadState[sample.id];
 
                                 return (
-                                    <article key={demoPage.id} className="group rounded-2xl border border-white/10 bg-[#04101d]/70 p-2 transition duration-200 hover:-translate-y-1 hover:border-[#8dbbff]/45 hover:bg-[#091d31] hover:shadow-[0_18px_42px_rgba(0,0,0,.28)]">
+                                    <article key={sample.id} className="group rounded-2xl border border-white/10 bg-[#04101d]/70 p-2 transition duration-200 hover:-translate-y-1 hover:border-[#8dbbff]/45 hover:bg-[#091d31] hover:shadow-[0_18px_42px_rgba(0,0,0,.28)]">
                                         <button
                                             type="button"
-                                            onClick={() => handleGlenatPageSelect(demoPage)}
-                                            aria-label={`Choisir l’extrait ${demoIndex + 1} de démonstration`}
+                                            onClick={() => handleSampleSelect(sample, sampleIndex)}
+                                            aria-label={`Ouvrir la planche « ${sample.title} »`}
                                             className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8dbbff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#071625]"
                                         >
                                             <div className="relative aspect-[.68/1] overflow-hidden rounded-xl border border-white/10 bg-[#020812]">
@@ -625,15 +474,15 @@ export default function SandboxClient() {
                                                     <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[.05] via-[#0b2741] to-white/[.03]" aria-hidden="true" />
                                                 )}
                                                 <Image
-                                                    src={demoPage.imageUrl}
-                                                    alt="Extrait de démonstration Glénat"
+                                                    src={sample.imageUrl}
+                                                    alt={sample.title}
                                                     fill
                                                     unoptimized
-                                                    sizes="(min-width: 1280px) 25vw, (min-width: 640px) 50vw, 100vw"
+                                                    sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                                                     loading="lazy"
                                                     className={`h-full w-full object-cover object-top transition duration-500 group-hover:scale-[1.03] ${imageState === 'error' ? 'opacity-0' : 'opacity-100'}`}
-                                                    onLoad={() => setSampleLoadState((previous) => ({ ...previous, [demoPage.id]: 'loaded' }))}
-                                                    onError={() => setSampleLoadState((previous) => ({ ...previous, [demoPage.id]: 'error' }))}
+                                                    onLoad={() => setSampleLoadState((previous) => ({ ...previous, [sample.id]: 'loaded' }))}
+                                                    onError={() => setSampleLoadState((previous) => ({ ...previous, [sample.id]: 'error' }))}
                                                 />
                                                 {imageState === 'error' && (
                                                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center text-xs text-slate-400">
@@ -680,142 +529,66 @@ export default function SandboxClient() {
         );
     }
 
+    const toolbarButton = "inline-flex items-center gap-1.5 rounded-full border border-[#8dbbff]/25 bg-[#06111e]/90 px-3 py-2 text-xs font-bold text-[#bcd6ff] shadow-lg backdrop-blur-sm transition hover:border-[#8dbbff]/55 hover:bg-[#3d86ff]/20 hover:text-white";
+
     return (
-        <div className="poneglyph-app relative flex h-screen flex-col overflow-hidden lg:flex-row">
+        <div className="poneglyph-app relative flex h-dvh flex-col overflow-hidden lg:flex-row">
             <div ref={editorSidebarRef} className="min-h-0 shrink-0">
                 <AnnotateLeftSidebar
-                    fromSearch={false}
-                    mangaSlug=""
+                    {...editor.ocrProps}
                     page={page}
                     chapterPages={[]}
-                    navContext={{ prev: null, next: null }}
-                    goToPrev={() => { }}
-                    goToNext={() => { }}
-                    isGuest={false}
                     role="Admin"
-                    isSandbox={true}
-                    ocrModels={ocrModels}
-                    toggleOcrModel={toggleOcrModel}
-                    onPrepareModels={prepareOcrModels}
-                    detectionStatus={detectionStatus}
-                    detectionProgress={detectionProgress}
-                    canRunPageOcr={Boolean(imageUrl)}
-                    isPageOcrRunning={isPageOcrRunning}
-                    isReviewingPage={isAutoDetecting}
-                    reviewRemaining={queueLength}
-                    onRunPageOcr={runPageOcr}
-                    onCancelPageOcr={cancelPageOcr}
-                    isSubmitting={isSubmitting}
-                    setShowDescModal={() => { }}
-                    setShowApiKeyModal={setShowApiKeyModal}
-                    handleSubmitPage={() => { }}
+                    isSandbox
+                    canUseOcr
+                    canRunPageOcr
+                    isOpenOnMobile={showMobileTools}
+                    onCloseMobile={() => setShowMobileTools(false)}
                 />
             </div>
 
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#030a13]">
-                <div className="absolute left-3 top-3 z-30">
+                <div ref={editorToolbarRef} className="z-30 flex flex-none flex-wrap items-center gap-2 border-b border-white/10 bg-[#06111e] px-3 py-2">
+                    <button type="button" onClick={leavePage} className={toolbarButton}>
+                        <Images size={13} aria-hidden="true" /> Changer de page
+                    </button>
+                    <button type="button" onClick={() => setShowMobileTools(true)} aria-expanded={showMobileTools} className={`${toolbarButton} lg:hidden`}>
+                        <Settings2 size={13} aria-hidden="true" /> Outils
+                    </button>
                     <LocalOcrStatusIndicator />
-                </div>
-
-                <div ref={editorToolbarRef} className="absolute right-3 top-3 z-30 flex items-center gap-2">
-                    <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-[#06111e]/88 px-3 py-2 text-[10px] font-bold text-slate-300 shadow-lg backdrop-blur-sm sm:flex">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        {page.source_label || 'Image importée'}
-                    </div>
-                    <button type="button" onClick={openGuide} className="inline-flex items-center gap-1.5 rounded-full border border-[#8dbbff]/25 bg-[#06111e]/90 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-[#bcd6ff] shadow-lg backdrop-blur-sm transition hover:border-[#8dbbff]/55 hover:bg-[#3d86ff]/20 hover:text-white">
-                        <BookOpen size={13} /> Guide
+                    <span className="ml-auto hidden text-xs font-semibold text-slate-300 sm:block">{page.source_label}</span>
+                    <button type="button" onClick={openGuide} className={`${toolbarButton} max-sm:ml-auto`}>
+                        <BookOpen size={13} aria-hidden="true" /> Guide
                     </button>
                 </div>
 
-                <div className="flex flex-col lg:flex-row flex-1 overflow-hidden min-h-0">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
                     <div ref={editorCanvasRef} className="flex min-h-0 min-w-0 flex-1">
-                        <AnnotateCanvas
-                            canEdit={true}
-                            imageDimensions={imageDimensions}
-                            setImageDimensions={setImageDimensions}
-                            containerRef={containerRef}
-                            imageRef={imageRef}
-                            handleMouseDown={handleMouseDown}
-                            handleMouseMove={handleMouseMove}
-                            handleMouseUp={handleMouseUp}
-                            imageUrl={imageUrl}
-                            isSubmitting={isSubmitting || isPageOcrRunning}
-                            loadingText={isPageOcrRunning ? 'Lecture de la page…' : loadingText}
-                            rectangle={rectangle}
-                            pendingAnnotation={pendingAnnotation}
-                            isAutoDetecting={isAutoDetecting}
-                            isShiftPressed={isShiftPressed}
-                            handleInteractionStart={handleInteractionStart}
-                            setIsModalOpen={setIsModalOpen}
-                            isDrawing={isDrawing}
-                            startPoint={startPoint}
-                            endPoint={endPoint}
-                            existingBubbles={existingBubbles}
-                            setHoveredBubble={setHoveredBubble}
-                            hoveredBubble={hoveredBubble}
-                            mousePos={mousePos}
-                            handleEditBubble={handleEditBubble}
-                        />
+                        <AnnotateCanvas {...editor.canvasProps} imageUrl={imageUrl} />
                     </div>
 
                     <div ref={annotationSidebarRef} className="min-h-0 w-full shrink-0 lg:w-[380px]">
                         <AnnotateAnnotationSidebar
-                            existingBubbles={existingBubbles}
-                            handleDragEnd={handleDragEnd}
-                            user={{ id: 'sandbox-user', role: 'Admin' }}
-                            handleEditBubble={handleEditBubble}
-                            handleDeleteBubble={handleDeleteBubble}
-                            canEdit={true}
+                            bubbles={bubbles}
+                            canEdit
                             canEditBubble={canEditSandboxBubble}
-                            canReorder={true}
-                            role="Admin"
+                            canDeleteBubble={canEditSandboxBubble}
+                            canReorder
+                            onReorder={handleDragEnd}
+                            onEdit={editor.editBubble}
+                            onDelete={handleDeleteBubble}
+                            onAdd={editor.addCentredAnnotation}
+                            notice="Session d’essai : ces annotations restent sur cet appareil et ne sont pas enregistrées."
                         />
                     </div>
                 </div>
             </div>
 
-            <AnnotateEditorDialog
-                isOpen={isModalOpen}
-                setIsModalOpen={setIsModalOpen}
-                setIsSubmitting={setIsSubmitting}
-                isAutoDetecting={isAutoDetecting}
-                setIsAutoDetecting={setIsAutoDetecting}
-                setPendingAnnotation={setPendingAnnotation}
-                setDebugImageUrl={setDebugImageUrl}
-                setRectangle={setRectangle}
-                pendingAnnotation={pendingAnnotation}
-                ocrSource={ocrSource}
-                handleSuccess={handleSuccess}
-                processNextBubble={processNextBubble}
-                debugImageUrl={debugImageUrl}
-                runLocalOcr={runLocalOcr}
-                handleRetryWithCloud={handleRetryWithCloud}
-                isSubmitting={isSubmitting || isPageOcrRunning}
-                isSandbox={true}
-            />
+            {editor.isOpen && <AnnotateEditorDialog {...editor.editorProps} />}
 
-            <Dialog open={showApiKeyModal} onOpenChange={setShowApiKeyModal}>
-                <AiAccessDialog onSave={handleSaveApiKey} onSaveDeepSeek={() => setShowApiKeyModal(false)} onSaveMistral={() => setShowApiKeyModal(false)} />
+            <Dialog open={editor.showApiKeyModal} onOpenChange={(open) => { if (!open) editor.closeApiDialog(); }}>
+                <AiAccessDialog onSave={editor.handleApiKeySaved} onSaveDeepSeek={editor.closeApiDialog} onSaveMistral={editor.closeApiDialog} />
             </Dialog>
-
-            <AnnotateMetadataModal
-                isOpen={showDescModal}
-                onOpenChange={setShowDescModal}
-                tabMode={tabMode}
-                setTabMode={setTabMode}
-                formData={formData}
-                setFormData={setFormData}
-                charInput={charInput}
-                setCharInput={setCharInput}
-                suggestions={{ arcs: [], characters: [] }}
-                isGeneratingAI={isGeneratingAI}
-                handleGenerateAI={handleGenerateAI}
-                handleSaveDescription={handleSaveDescription}
-                isSavingDesc={isSavingDesc}
-                jsonInput={jsonInput}
-                handleJsonChange={handleJsonChange}
-                jsonError={jsonError}
-            />
 
             <SandboxGuide
                 open={isGuideOpen}

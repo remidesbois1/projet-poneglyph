@@ -5,6 +5,7 @@ import {
     canDeleteBubble,
     canEditBubble,
     canReorderBubbles,
+    canSubmitPage,
 } from './bubblePermissions';
 
 const editablePage = { id: 1, statut: 'in_progress' };
@@ -67,14 +68,16 @@ describe('bubble reorder permissions', () => {
 });
 
 describe('bubble mutation permissions', () => {
-    it('allows admin creation on every page and keeps moderator creation on editable pages', () => {
+    it('lets any account propose bubbles on an open page, and admins on every page', () => {
         expect(canCreateBubble({ page: editablePage, user, role: 'Admin', isGuest: false })).toBe(true);
         expect(canCreateBubble({ page: editablePage, user, role: 'Modo', isGuest: false })).toBe(true);
-        expect(canCreateBubble({ page: editablePage, user, role: 'User', isGuest: false })).toBe(false);
+        expect(canCreateBubble({ page: editablePage, user, role: 'User', isGuest: false })).toBe(true);
         for (const statut of ['not_started', 'in_progress', 'pending_review', 'completed']) {
             const context = { page: { statut }, user, role: 'Admin', isGuest: false };
             expect(canCreateBubble(context)).toBe(true);
-            expect(canCreateBubble({ ...context, role: 'Modo' })).toBe(['not_started', 'in_progress'].includes(statut));
+            for (const role of ['Modo', 'User']) {
+                expect(canCreateBubble({ ...context, role })).toBe(['not_started', 'in_progress'].includes(statut));
+            }
             expect(canCreateBubble({ ...context, isGuest: true })).toBe(false);
             expect(canCreateBubble({ ...context, user: null })).toBe(false);
             expect(canCreateBubble({ ...context, page: null })).toBe(false);
@@ -95,6 +98,21 @@ describe('bubble mutation permissions', () => {
             role: 'Modo',
             bubble: { ...ownProposed, id_user_createur: 'other' },
         })).toBe(true);
+    });
+
+    it('limits a contributor to their own proposals on an open page', () => {
+        const context = { page: editablePage, user, role: 'User', isGuest: false };
+        for (const isAllowed of [canEditBubble, canDeleteBubble]) {
+            expect(isAllowed({ ...context, bubble: ownProposed })).toBe(true);
+            expect(isAllowed({ ...context, bubble: { ...ownProposed, id_user_createur: 'other' } })).toBe(false);
+            expect(isAllowed({ ...context, page: { statut: 'pending_review' }, bubble: ownProposed })).toBe(false);
+        }
+    });
+
+    it('reserves sending a page to moderation to the team', () => {
+        const context = { page: editablePage, user, isGuest: false };
+        expect(['User', 'Modo', 'Admin'].map(role => canSubmitPage({ ...context, role }))).toEqual([false, true, true]);
+        expect(canSubmitPage({ ...context, role: 'Modo', page: { statut: 'completed' } })).toBe(false);
     });
 
     it('keeps terminal deletion as an explicit admin override', () => {

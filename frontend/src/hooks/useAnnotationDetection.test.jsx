@@ -40,9 +40,7 @@ function renderDetection(overrides = {}) {
     props = {
         imageRef: { current: { src: 'blob:page', naturalWidth: 1000, naturalHeight: 1000 } },
         pageId: '12',
-        setRectangle: vi.fn(),
         setPendingAnnotation: vi.fn(),
-        setDebugImageUrl: vi.fn(),
         runLocalOcr: vi.fn(),
         runBackgroundOcr: vi.fn(),
         runPageModel: vi.fn(async () => PAGE_BUBBLES),
@@ -99,7 +97,6 @@ describe('useAnnotationDetection page OCR', () => {
         act(() => result.current.processNextBubble());
 
         expect(result.current.isAutoDetecting).toBe(false);
-        expect(props.setRectangle).toHaveBeenLastCalledWith(null);
         expect(toast.success).toHaveBeenCalledWith('OCR de la page terminé.');
         expect(props.runLocalOcr).toHaveBeenCalledTimes(2);
         expect(reviewedTexts()).not.toContain('Fantôme');

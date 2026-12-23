@@ -18,9 +18,7 @@ export function useAnnotationDetection({
     imageRef,
     pageId,
     existingBubbles = [],
-    setRectangle,
     setPendingAnnotation,
-    setDebugImageUrl,
     runLocalOcr,
     runBackgroundOcr,
     runPageModel,
@@ -28,7 +26,7 @@ export function useAnnotationDetection({
     detectionDebugEnabled = false,
     setDetectionDebugData
 }) {
-    const { detectBubbles, detectionStatus, loadDetectionModel, downloadProgress: detectionProgress } = useDetection();
+    const { detectBubbles, detectionStatus, detectionError, loadDetectionModel, unloadDetectionModel, downloadProgress: detectionProgress } = useDetection();
     const [isAutoDetecting, setIsAutoDetecting] = useState(false);
     const [isPageOcrRunning, setIsPageOcrRunning] = useState(false);
     const [queueLength, setQueueLength] = useState(0);
@@ -45,24 +43,19 @@ export function useAnnotationDetection({
     }, [pageId]);
 
     const processNextBubble = useCallback(() => {
-        if (!imageRef.current) return;
-
         const next = reviewQueueRef.current.shift();
         if (!next) {
             setIsAutoDetecting(false);
             setQueueLength(0);
-            setRectangle(null);
             toast.success("OCR de la page terminé.");
             return;
         }
 
         setQueueLength(reviewQueueRef.current.length);
         const { pageCandidates, ...box } = next;
-        setRectangle(box);
         setPendingAnnotation({ id_page: parseInt(pageId, 10), ...box, texte_propose: '', page_ocr_candidates: pageCandidates });
-        setDebugImageUrl(null);
         runLocalOcr(box, box.id, { pageCandidates });
-    }, [imageRef, pageId, setRectangle, setPendingAnnotation, setDebugImageUrl, runLocalOcr]);
+    }, [pageId, setPendingAnnotation, runLocalOcr]);
 
     const runPageOcr = useCallback(async () => {
         const image = imageRef.current;
@@ -89,8 +82,7 @@ export function useAnnotationDetection({
             const imageBlob = await fetch(source, { signal }).then(response => response.blob());
             const detection = await detectBubbles(imageBlob, {
                 signal,
-                debug: detectionDebugEnabled,
-                returnDebug: detectionDebugEnabled
+                debug: detectionDebugEnabled
             });
             if (!isCurrent()) return;
             if (detectionDebugEnabled) setDetectionDebugData?.(detection?.debug || null);
@@ -143,12 +135,21 @@ export function useAnnotationDetection({
         runRef.current?.abort();
     }, []);
 
+    /** Drops the detected bubbles that were not reviewed yet. */
+    const stopReview = useCallback(() => {
+        reviewQueueRef.current = [];
+        setQueueLength(0);
+        setIsAutoDetecting(false);
+    }, []);
+
     return {
         isAutoDetecting,
-        setIsAutoDetecting,
+        stopReview,
         queueLength,
         detectionStatus,
+        detectionError,
         loadDetectionModel,
+        unloadDetectionModel,
         detectionProgress,
         isPageOcrRunning,
         runPageOcr,

@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useCallback, useMemo } from 'react';
-import { useWorker } from '@/context/WorkerContext';
 import { useOcrModels } from '@/hooks/useOcrModels';
+import { GOOGLE_API_KEY_STORAGE_KEY, readAiKey } from '@/lib/aiKeys';
 import { analyzeBubble } from '@/lib/geminiClient';
 import { capitalizeOcrSentenceStarts } from '@/lib/ocr-utils';
 import { toast } from 'sonner';
-
 
 /**
  * OCR inside the annotation editor. A bubble (hand-drawn or queued by the page pipeline) is read
@@ -16,25 +15,23 @@ import { toast } from 'sonner';
 export function useAnnotationOCR({
     imageRef,
     pageId,
-    rectangle,
     pendingAnnotation,
     setPendingAnnotation,
     setIsSubmitting,
     setLoadingText,
-    setIsModalOpen,
-    setOcrSource,
-    setDebugImageUrl,
+    openEditor,
     setShowApiKeyModal,
+    enabled = true,
     isSandbox = false,
     allowPageModels = false
 }) {
-    const { workers } = useWorker();
     const {
-        models, selectedOcrModelKeys, toggleOcrModel, prepareSelectedModels,
+        models, selectedOcrModelKeys, toggleOcrModel, prepareSelectedModels, cancelModelLoading,
         refreshModelAccess, runBubbleModel, runPageModel
     } = useOcrModels({ isSandbox, allowPageModels });
-    const bubbleModels = useMemo(() => models.filter(model => model.selected && model.scope === 'bubble'), [models]);
-    const pageModels = useMemo(() => models.filter(model => model.selected && model.scope === 'page'), [models]);
+    // A bubble can always be typed by hand: models that are not loaded are simply not asked.
+    const bubbleModels = useMemo(() => (enabled ? models.filter(model => model.selected && model.scope === 'bubble' && model.status === 'ready') : []), [enabled, models]);
+    const pageModels = useMemo(() => (enabled ? models.filter(model => model.selected && model.scope === 'page') : []), [enabled, models]);
     const inFlightRequests = useRef(new Map());
     const completedRequests = useRef(new Map());
     const requestControllers = useRef(new Set());
@@ -54,15 +51,6 @@ export function useAnnotationOCR({
         };
     }, [pageId, setIsSubmitting]);
 
-    useEffect(() => {
-        const loadedWorkers = Object.values(workers || {});
-        const handleMessage = ({ data }) => {
-            if (data?.status === 'debug_image') setDebugImageUrl(data.url);
-        };
-        for (const worker of loadedWorkers) worker.addEventListener('message', handleMessage);
-        return () => { for (const worker of loadedWorkers) worker.removeEventListener('message', handleMessage); };
-    }, [workers, setDebugImageUrl]);
-
     const executeSelectedOcr = useCallback((areaToCrop, requestId) => {
         // A detected bubble is first read in the background, then opened for review.
         // Reuse that result rather than charging for the same provider request twice.
@@ -74,7 +62,7 @@ export function useAnnotationOCR({
         const controller = new AbortController();
         requestControllers.current.add(controller);
         const job = Promise.allSettled(bubbleModels.map(async model => {
-            const text = await runBubbleModel(model, imageRef.current, areaToCrop, { requestId, signal: controller.signal });
+            const text = await runBubbleModel(model, imageRef.current, areaToCrop, { signal: controller.signal });
             return { modelKey: model.key, label: model.label,
                 text: model.preserveTranscript ? text : capitalizeOcrSentenceStarts(text) };
         })).then(settled => {
@@ -98,15 +86,15 @@ export function useAnnotationOCR({
         return job;
     }, [bubbleModels, imageRef, runBubbleModel]);
 
-    const applyCandidatesToModal = useCallback((candidates) => {
-        setOcrSource(candidates.length > 1 ? 'multiple' : candidates[0]?.modelKey || null);
-        setPendingAnnotation(previous => previous ? {
+    const openWithCandidates = useCallback((annotationId, candidates) => {
+        // The reader may have opened another bubble while this one was being read.
+        setPendingAnnotation(previous => previous?.id === annotationId ? {
             ...previous,
-            texte_propose: candidates[0]?.text || '',
+            texte_propose: candidates[0]?.text || previous.texte_propose || '',
             ocr_candidates: candidates
         } : previous);
-        setIsModalOpen(true);
-    }, [setIsModalOpen, setOcrSource, setPendingAnnotation]);
+        openEditor(annotationId);
+    }, [openEditor, setPendingAnnotation]);
 
     const runBackgroundOcr = useCallback(async (areaToCrop, requestId) => {
         if (!bubbleModels.length) return;
@@ -120,89 +108,77 @@ export function useAnnotationOCR({
 
     /**
      * Reads one bubble with the selected bubble models and opens the editor.
-     * `pageCandidates` (page OCR) are offered alongside; a retry without a crop reuses the open bubble's.
+     * `pageCandidates` (page OCR) are offered alongside. Without a box, the open bubble is read again.
      */
-    const runLocalOcr = useCallback(async (cropData = null, customRequestId = null, { pageCandidates } = {}) => {
-        const areaToCrop = cropData || rectangle || (pendingAnnotation ? {
-            x: pendingAnnotation.x,
-            y: pendingAnnotation.y,
-            w: pendingAnnotation.w,
-            h: pendingAnnotation.h
-        } : null);
-        if (!areaToCrop) {
-            setIsModalOpen(true);
-            return;
-        }
-        const extraCandidates = pageCandidates ?? (cropData ? [] : pendingAnnotation?.page_ocr_candidates ?? []);
+    const runLocalOcr = useCallback(async (box = null, boxId = null, { pageCandidates } = {}) => {
+        const area = box || pendingAnnotation;
+        if (!area) return;
+        const annotationId = box ? boxId : pendingAnnotation.id;
+        const extraCandidates = pageCandidates ?? (box ? [] : pendingAnnotation.page_ocr_candidates ?? []);
 
         if (!bubbleModels.length) {
-            applyCandidatesToModal(extraCandidates);
+            openWithCandidates(annotationId, extraCandidates);
             return;
         }
 
-        const requestId = customRequestId || Date.now();
         const generation = pageGeneration.current;
         setLoadingText(bubbleModels.length > 1
-            ? `Analyse de ${bubbleModels.length} modèles OCR...`
-            : 'Analyse OCR...');
+            ? `Lecture par ${bubbleModels.length} modèles…`
+            : 'Lecture de la bulle…');
         setIsSubmitting(true);
-        setDebugImageUrl(null);
 
         try {
-            const { candidates, failures } = await executeSelectedOcr(areaToCrop, requestId);
+            const requestId = box ? boxId : `${annotationId}:${crypto.randomUUID()}`;
+            const { candidates, failures } = await executeSelectedOcr(area, requestId);
             if (failures.length) {
                 toast.warning(`${failures.length} modèle${failures.length > 1 ? 's' : ''} OCR indisponible${failures.length > 1 ? 's' : ''}.`, {
                     description: failures.join(' · ')
                 });
             }
             if (!candidates.length && !extraCandidates.length) toast.error('Aucun modèle OCR n’a pu lire cette bulle.');
-            applyCandidatesToModal([...candidates, ...extraCandidates]);
+            openWithCandidates(annotationId, [...candidates, ...extraCandidates]);
         } catch (error) {
             if (error.name === 'AbortError') return;
             console.error('OCR error:', error);
             toast.error(`Erreur OCR : ${error.message}`);
-            setIsModalOpen(true);
+            openEditor(annotationId);
         } finally {
             if (generation === pageGeneration.current) setIsSubmitting(false);
         }
-    }, [applyCandidatesToModal, bubbleModels, executeSelectedOcr, pendingAnnotation, rectangle, setDebugImageUrl, setIsModalOpen, setIsSubmitting, setLoadingText]);
+    }, [bubbleModels, executeSelectedOcr, openEditor, openWithCandidates, pendingAnnotation, setIsSubmitting, setLoadingText]);
 
-
-    const handleRetryWithCloud = useCallback((dataOverride = null) => {
-        const dataToUse = dataOverride || pendingAnnotation;
-        if (!dataToUse) return;
-        const storedKey = localStorage.getItem('google_api_key');
-        if (!storedKey) {
-            if (!pendingAnnotation) setPendingAnnotation(dataToUse);
+    const handleRetryWithCloud = useCallback(async () => {
+        if (!pendingAnnotation) return;
+        const apiKey = readAiKey(GOOGLE_API_KEY_STORAGE_KEY);
+        if (!apiKey) {
             setShowApiKeyModal(true);
             return;
         }
-        setLoadingText('Analyse Cloud (Google)...');
+        const generation = pageGeneration.current;
+        setLoadingText('Lecture par Gemini…');
         setIsSubmitting(true);
-        setDebugImageUrl(null);
-        analyzeBubble(imageRef.current, dataToUse, storedKey)
-            .then(response => {
-                setPendingAnnotation(previous => ({
-                    ...previous,
-                    texte_propose: capitalizeOcrSentenceStarts(response.data.texte_propose),
-                    ocr_candidates: []
-                }));
-                setOcrSource('cloud');
-                setIsModalOpen(true);
-            })
-            .catch(error => {
-                console.error('Cloud OCR error:', error);
-                if (error.message === 'QUOTA_EXCEEDED') toast.error('Quota API Gemini dépassé.');
-                setIsModalOpen(true);
-            })
-            .finally(() => setIsSubmitting(false));
-    }, [imageRef, pendingAnnotation, setDebugImageUrl, setIsModalOpen, setIsSubmitting, setLoadingText, setOcrSource, setPendingAnnotation, setShowApiKeyModal]);
+        try {
+            const { data } = await analyzeBubble(imageRef.current, pendingAnnotation, apiKey);
+            if (generation !== pageGeneration.current) return;
+            openWithCandidates(pendingAnnotation.id, [
+                { modelKey: 'gemini', label: 'Gemini', text: capitalizeOcrSentenceStarts(data.texte_propose) },
+            ]);
+        } catch (error) {
+            console.error('Cloud OCR error:', error);
+            toast.error(error.message === 'QUOTA_EXCEEDED'
+                ? 'Quota de l’API Gemini dépassé.'
+                : 'Gemini n’a pas pu lire cette bulle.', error.message === 'QUOTA_EXCEEDED' ? undefined : { description: error.message });
+        } finally {
+            if (generation === pageGeneration.current) setIsSubmitting(false);
+        }
+    }, [imageRef, openWithCandidates, pendingAnnotation, setIsSubmitting, setLoadingText, setShowApiKeyModal]);
 
     return {
         models,
         selectedOcrModelKeys,
         toggleOcrModel,
         prepareSelectedModels,
+        cancelModelLoading,
         refreshModelAccess,
         bubbleModels,
         pageModels,
