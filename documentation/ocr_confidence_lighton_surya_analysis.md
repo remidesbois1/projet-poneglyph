@@ -189,13 +189,7 @@ Pour Surya, ajouter `max_tokens_reached` à `review_reasons`. Les scores bruts r
 
 ![LightOn niveau token](../docker_scripts/finetune_lighton_ocr/confidence_benchmark/results/lighton_confidence_token_level.png)
 
-### Surya held-out — niveau bulle
-
-![Surya niveau bulle](../docker_scripts/finetune_surya_bubble_ocr/confidence_benchmark/results/heldout/surya_confidence_sample_level.png)
-
-### Surya held-out — niveau token
-
-![Surya niveau token](../docker_scripts/finetune_surya_bubble_ocr/confidence_benchmark/results/heldout/surya_confidence_token_level.png)
+Les deux figures de Surya ne sont pas versionnées. Le benchmark les recrée dans `docker_scripts/finetune_surya_bubble_ocr/confidence_benchmark/results/heldout/`.
 
 ## Artefacts
 

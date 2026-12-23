@@ -16,11 +16,6 @@ start_dev.bat
 frontend/.next-dev*.log
 frontend/src-tauri/target/
 frontend/src-tauri/gen/
-desktop_backend/build/
-desktop_backend/dist/
-desktop_backend/local_ocr_server.exe
-desktop_backend/local_ocr_server_bundle/
-desktop_backend/*.spec
 
 backend/models/
 frontend/public/models/
