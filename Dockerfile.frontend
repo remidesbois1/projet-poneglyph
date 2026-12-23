@@ -26,8 +26,15 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG NEXT_PUBLIC_BACKEND_URL
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+# Optional: see frontend/.env.example
+ARG NEXT_PUBLIC_SITE_URL
+ARG NEXT_PUBLIC_CHATGPT_DESKTOP_ENABLED
+ARG NEXT_PUBLIC_SURYA_MODEL_BASE
+ARG NEXT_PUBLIC_FALCON_MODEL_BASE
+ARG NEXT_PUBLIC_LIGHTON3_MODEL_BASE
+ARG NEXT_PUBLIC_LIGHTON3_BUBBLE_MODEL_BASE
 
-# Without them the build succeeds and the site calls "undefined/login".
+# Without the first three the build succeeds and the site calls "undefined/login".
 RUN node -e "const missing = ['NEXT_PUBLIC_BACKEND_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'].filter((name) => !process.env[name]); if (missing.length) { console.error('Missing build arguments: ' + missing.join(', ')); process.exit(1); }"
 
 RUN npm run build --workspace=frontend
