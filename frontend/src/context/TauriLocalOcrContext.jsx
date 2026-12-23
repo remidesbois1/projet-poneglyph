@@ -2,125 +2,30 @@
 
 import React, { createContext, useContext } from 'react';
 import { useTauriLocalOcr } from '@/hooks/useTauriLocalOcr';
+import { INITIAL_MODEL_STATUS, LOCAL_OCR_MODELS, localModelActions, localModelFields } from '@/hooks/useTauriLocalOcrModels';
 
-const EMPTY_LOCAL_OCR = {
+const UNAVAILABLE_MESSAGE = 'L’OCR local est indisponible sur cette page.';
+const refuse = async () => ({ ok: false, error: UNAVAILABLE_MESSAGE });
+const refuseRun = async () => {
+    throw new Error(UNAVAILABLE_MESSAGE);
+};
+
+/** Value outside of the provider: same shape as the hook, with no desktop app behind it. */
+const EMPTY_LOCAL_OCR = Object.freeze({
     isTauri: false,
     isCheckingLocalConnection: false,
-    localModelStatus: {
-        installed: false,
-        loaded: false,
-        loading: false,
-        ready: false,
-        model_dir: '',
-        error: null,
-        device: null,
-        dtype: null,
-        requested_backend: null,
-        active_backend: null,
-        backend_fallback_reason: null,
-        download: null
-    },
-    localTextModelStatus: {
-        installed: false,
-        loaded: false,
-        loading: false,
-        ready: false,
-        model_dir: '',
-        error: null,
-        device: null,
-        dtype: null,
-        requested_backend: null,
-        active_backend: null,
-        backend_fallback_reason: null,
-        download: null
-    },
-    localSuryaModelStatus: {
-        installed: false,
-        loaded: false,
-        loading: false,
-        ready: false,
-        model_dir: '',
-        error: null,
-        device: null,
-        dtype: null,
-        requested_backend: null,
-        active_backend: null,
-        backend_fallback_reason: null,
-        download: null
-    },
-    localSuryaBBoxModelStatus: {
-        installed: false,
-        loaded: false,
-        loading: false,
-        ready: false,
-        model_dir: '',
-        error: null,
-        device: null,
-        dtype: null,
-        requested_backend: null,
-        active_backend: null,
-        backend_fallback_reason: null,
-        download: null
-    },
+    desktopInfo: null,
+    canUnloadLocalModels: false,
     localHealth: null,
-    localConnectionState: {
-        status: 'unavailable',
-        failureCount: 0,
-        lastOkAt: null,
-        lastError: null
-    },
-    isDownloadingLocalModel: false,
-    isDownloadingLocalTextModel: false,
-    isDownloadingLocalSuryaModel: false,
-    isDownloadingLocalSuryaBBoxModel: false,
-    localDownloadState: null,
-    localTextDownloadState: null,
-    localSuryaDownloadState: null,
-    localSuryaBBoxDownloadState: null,
-    localDownloadProgress: null,
-    localTextDownloadProgress: null,
-    localSuryaDownloadProgress: null,
-    localSuryaBBoxDownloadProgress: null,
-    isLoadingLocalModel: false,
-    isLoadingLocalTextModel: false,
-    isLoadingLocalSuryaModel: false,
-    isLoadingLocalSuryaBBoxModel: false,
-    isLocalInferencing: false,
-    isLocalTextInferencing: false,
-    isLocalSuryaInferencing: false,
-    isLocalSuryaBBoxInferencing: false,
+    localConnectionState: { status: 'unavailable', failureCount: 0, lastOkAt: null, lastError: null },
     localError: null,
-    canRunLocalOcr: false,
-    canRunLocalTextOcr: false,
-    canRunLocalSuryaOcr: false,
-    canRunLocalSuryaBBoxOcr: false,
-    refreshLocalModelStatus: async () => null,
-    refreshLocalTextModelStatus: async () => null,
-    refreshLocalSuryaModelStatus: async () => null,
-    refreshLocalSuryaBBoxModelStatus: async () => null,
-    healthcheckLocalBackend: async () => null,
-    refreshLocalDiagnostics: async () => null,
-    downloadLocalModel: async () => ({ ok: false, error: "Inference locale indisponible." }),
-    downloadLocalTextModel: async () => ({ ok: false, error: "Inference locale indisponible." }),
-    downloadLocalSuryaModel: async () => ({ ok: false, error: "Inference locale indisponible." }),
-    downloadLocalSuryaBBoxModel: async () => ({ ok: false, error: "Inference locale indisponible." }),
-    loadLocalModel: async () => ({ error: "Inference locale indisponible." }),
-    loadLocalTextModel: async () => ({ error: "Inference locale indisponible." }),
-    loadLocalSuryaModel: async () => ({ error: "Inference locale indisponible." }),
-    loadLocalSuryaBBoxModel: async () => ({ error: "Inference locale indisponible." }),
-    runLocalOcrBlob: async () => {
-        throw new Error("Inference locale indisponible.");
-    },
-    runLocalTextOcrBlob: async () => {
-        throw new Error("Inference locale indisponible.");
-    },
-    runLocalSuryaOcrBlob: async () => {
-        throw new Error("Inference locale indisponible.");
-    },
-    runLocalSuryaBBoxOcrBlob: async () => {
-        throw new Error("Inference locale indisponible.");
-    }
-};
+    refreshLocalDiagnostics: async () => ({ health: null }),
+    unloadLocalOcrModels: refuse,
+    ...Object.assign({}, ...LOCAL_OCR_MODELS.map(model => ({
+        ...localModelFields(model, INITIAL_MODEL_STATUS),
+        ...localModelActions(model, { download: refuse, load: refuse, unload: refuse, run: refuseRun }),
+    }))),
+});
 
 const TauriLocalOcrContext = createContext(EMPTY_LOCAL_OCR);
 

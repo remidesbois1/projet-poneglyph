@@ -1,21 +1,22 @@
 import { getAiModelConfig } from './aiModelConfig';
 import { getPrompt } from './promptConfig';
 import { prepareChatGptImage } from './chatGptImage';
+import { blobToBase64, invokeDesktopCommand, resolveDesktopInvoke } from './desktopShell';
 import { ASTRA_DESCRIPTION_MODEL, ASTRA_REASONING_EFFORT, parsePageDescription } from '@poneglyph/shared/page-description';
 
 const CHATGPT_AUTH_EVENT = 'poneglyph:chatgpt-auth-changed';
-
-async function resolveDesktopInvoke() {
-    if (typeof window === 'undefined') return null;
-    const { invoke, isTauri } = await import('@tauri-apps/api/core');
-    if (isTauri() || window.__TAURI_INTERNALS__) return invoke;
-    return null;
-}
+/**
+ * The desktop app reaches ChatGPT through an endpoint OpenAI does not document as a public
+ * API. Building the site with this variable set to "false" withdraws the feature from every
+ * installed app.
+ */
+const CHATGPT_DESKTOP_ENABLED = process.env.NEXT_PUBLIC_CHATGPT_DESKTOP_ENABLED !== 'false';
 
 async function invokeDesktop(command, args = {}) {
+    if (!CHATGPT_DESKTOP_ENABLED) throw new Error('La connexion ChatGPT est désactivée pour le moment.');
     const invoke = await resolveDesktopInvoke();
-    if (invoke) return invoke(command, args);
-    throw new Error('Commande disponible uniquement dans Poneglyph Desktop.');
+    if (!invoke) throw new Error('Commande disponible uniquement dans Poneglyph Desktop.');
+    return invokeDesktopCommand(invoke, command, args);
 }
 
 function base64Url(bytes) {
@@ -24,6 +25,7 @@ function base64Url(bytes) {
     return window.btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
+/** Only the 1.0.x apps read these values: newer ones create their own and ignore them. */
 async function createPkce() {
     const verifierBytes = new Uint8Array(64);
     const stateBytes = new Uint8Array(32);
@@ -36,16 +38,6 @@ async function createPkce() {
         code_challenge: base64Url(new Uint8Array(digest)),
         oauth_state: base64Url(stateBytes),
     };
-}
-
-async function blobToBase64(blob) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let index = 0; index < bytes.length; index += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
-    }
-    return window.btoa(binary);
 }
 
 export async function getChatGptStatus() {
@@ -89,7 +81,7 @@ export async function runChatGptPageOcr(imageBlob, options = {}) {
 
 export async function runChatGptPageDescription(imageBlob, options = {}) {
     if (!(imageBlob instanceof Blob) || !imageBlob.size) throw new Error('Image originale manquante.');
-    const prompt = options.prompt || `${await getPrompt('page_description')}\n\n${await getPrompt('strict_json_suffix')}`;
+    const prompt = options.prompt || `${await getPrompt('page_description', { seriesTitle: options.seriesTitle })}\n\n${await getPrompt('strict_json_suffix')}`;
     const chatGptImage = await prepareChatGptImage(imageBlob);
     const response = await invokeDesktop('run_chatgpt_page_description', {
         image_bytes_base64: await blobToBase64(chatGptImage),

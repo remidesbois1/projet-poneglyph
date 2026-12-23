@@ -1,6 +1,7 @@
 "use client";
 
 import React from 'react';
+import { toast } from 'sonner';
 import {
     Activity,
     Bot,
@@ -11,6 +12,7 @@ import {
     Gauge,
     HardDrive,
     Loader2,
+    MemoryStick,
     RefreshCw,
     Server,
     Wifi,
@@ -21,6 +23,12 @@ import { useTauriLocalOcrContext } from '@/context/TauriLocalOcrContext';
 import { canDownloadMissingLocalModel } from './localModelRecovery';
 import { OCR_MODELS } from '@/lib/ocrModels';
 
+const MODEL_SIZES = {
+    bbox: OCR_MODELS.lighton2BboxLocal.size,
+    text: OCR_MODELS.poneglyphLocal.size,
+    surya: OCR_MODELS.suryaLocal.size,
+    suryaBBox: OCR_MODELS.suryaBboxLocal.size,
+};
 const MODEL_NAMES = {
     bbox: OCR_MODELS.lighton2BboxLocal.name,
     text: OCR_MODELS.poneglyphLocal.name,
@@ -30,7 +38,7 @@ const MODEL_NAMES = {
 
 function formatBytes(value) {
     if (!value) return "-";
-    const units = ["B", "KB", "MB", "GB"];
+    const units = ["o", "Ko", "Mo", "Go"];
     let size = Number(value);
     let unitIndex = 0;
     while (size >= 1024 && unitIndex < units.length - 1) {
@@ -54,10 +62,10 @@ function timeLabel(value) {
 }
 
 function modelStateLabel(status, loaded) {
-    if (status?.ready) return "Pret";
+    if (status?.ready) return "Prêt";
     if (status?.loading) return "Chargement";
-    if (loaded || status?.loaded) return "Charge";
-    if (status?.installed) return "Installe";
+    if (loaded || status?.loaded) return "Chargé";
+    if (status?.installed) return "Installé";
     if (status?.error) return "Erreur";
     return "Absent";
 }
@@ -198,6 +206,9 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
         loadLocalTextModel,
         loadLocalSuryaModel,
         loadLocalSuryaBBoxModel,
+        canUnloadLocalModels,
+        unloadLocalOcrModels,
+        localError,
         refreshLocalDiagnostics
     } = useTauriLocalOcrContext();
 
@@ -246,7 +257,7 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
         : "-";
 
     const firstDownloadPercent = downloadPercent ?? textDownloadPercent ?? suryaDownloadPercent ?? suryaBBoxDownloadPercent;
-    let summaryLabel = "Modeles absents";
+    let summaryLabel = "Modèles absents";
     if (isCheckingLocalConnection) {
         summaryLabel = "Connexion";
     } else if (connectionStatus === 'reconnecting') {
@@ -254,7 +265,7 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
     } else if (connectionStatus === 'offline') {
         summaryLabel = "Hors ligne";
     } else if (downloadActive) {
-        summaryLabel = `Telechargement${firstDownloadPercent !== null ? ` ${firstDownloadPercent}%` : ""}`;
+        summaryLabel = `Téléchargement${firstDownloadPercent !== null ? ` ${firstDownloadPercent}%` : ""}`;
     } else if (loadingActive) {
         summaryLabel = "Chargement";
     } else if (localSuryaModelStatus?.ready) {
@@ -308,6 +319,24 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
     );
     const canLoadSuryaBBox = !localSuryaBBoxModelStatus?.error && localSuryaBBoxModelStatus?.installed && !localSuryaBBoxModelStatus?.ready && !isLoadingLocalSuryaBBoxModel && !suryaBBoxDownloadActive;
 
+    const loadedStatuses = [
+        [MODEL_NAMES.bbox, localModelStatus],
+        [MODEL_NAMES.text, localTextModelStatus],
+        [MODEL_NAMES.surya, localSuryaModelStatus],
+        [MODEL_NAMES.suryaBBox, localSuryaBBoxModelStatus]
+    ].filter(([, status]) => status?.loaded);
+    const slowModels = loadedStatuses.filter(([, status]) => status.optimized_engine_error);
+    const hasNoGpu = localHealth?.torch_available && localHealth.cuda_available === false && !localHealth.mps_available;
+    const canUnload = canUnloadLocalModels && loadedStatuses.length > 0 && !loadingActive;
+    const releaseMemory = async () => {
+        try {
+            const result = await unloadLocalOcrModels();
+            if (result?.ok === false) toast.error(result.error);
+        } catch (error) {
+            toast.error(error.message);
+        }
+    };
+
     return (
         <div className="group relative hidden sm:block">
             <button
@@ -322,7 +351,7 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
                                 ? "border-amber-500/50 bg-slate-800 text-amber-300 hover:bg-slate-700"
                                 : "border-slate-600 bg-slate-800 text-slate-300 hover:bg-slate-700"
                 )}
-                aria-label="Etat OCR local"
+                aria-label="État de l’OCR local"
                 title={`OCR local - ${summaryLabel} - ${deviceLabel}`}
             >
                 <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", statusDot)} />
@@ -353,6 +382,11 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
                     </div>
 
                     <div className="space-y-4 p-4">
+                        {localError && (
+                            <p role="alert" className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] font-medium leading-relaxed text-amber-200">
+                                {localError}
+                            </p>
+                        )}
                         <div className="space-y-2">
                             <SectionLabel>Modèles</SectionLabel>
                             <div className="grid grid-cols-2 gap-2">
@@ -385,6 +419,17 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
                                     {localHealth?.cuda_version && <div>CUDA build: <span className="font-bold text-slate-200">{localHealth.cuda_version}</span></div>}
                                 </div>
                             )}
+
+                            {hasNoGpu && (
+                                <p className="text-[11px] font-medium leading-relaxed text-amber-200">
+                                    PyTorch ne voit aucune carte NVIDIA : les lectures se font sur le processeur et seront lentes.
+                                </p>
+                            )}
+                            {slowModels.map(([name, status]) => (
+                                <p key={name} className="break-words text-[11px] font-medium leading-relaxed text-amber-200">
+                                    Accélération GPU inactive pour {name} : {status.optimized_engine_error}
+                                </p>
+                            ))}
                         </div>
 
                         <div className="space-y-2 border-t border-slate-800 pt-3">
@@ -402,14 +447,15 @@ export default function LocalOcrStatusIndicator({ align = 'left' }) {
                                     <RefreshCw size={12} className={cn(isCheckingLocalConnection && "animate-spin")} />
                                     Actualiser
                                 </ActionButton>
-                                {canDownload && <ActionButton onClick={downloadLocalModel}><Download size={12} /> {MODEL_NAMES.bbox}</ActionButton>}
-                                {canLoad && <ActionButton onClick={loadLocalModel} variant="green"><CheckCircle2 size={12} /> {MODEL_NAMES.bbox}</ActionButton>}
-                                {canDownloadText && <ActionButton onClick={downloadLocalTextModel}><Download size={12} /> {MODEL_NAMES.text}</ActionButton>}
-                                {canLoadText && <ActionButton onClick={loadLocalTextModel} variant="green"><CheckCircle2 size={12} /> {MODEL_NAMES.text}</ActionButton>}
-                                {canDownloadSurya && <ActionButton onClick={downloadLocalSuryaModel}><Download size={12} /> {MODEL_NAMES.surya}</ActionButton>}
-                                {canLoadSurya && <ActionButton onClick={loadLocalSuryaModel} variant="green"><CheckCircle2 size={12} /> {MODEL_NAMES.surya}</ActionButton>}
-                                {canDownloadSuryaBBox && <ActionButton onClick={downloadLocalSuryaBBoxModel}><Download size={12} /> {MODEL_NAMES.suryaBBox}</ActionButton>}
-                                {canLoadSuryaBBox && <ActionButton onClick={loadLocalSuryaBBoxModel} variant="green"><CheckCircle2 size={12} /> {MODEL_NAMES.suryaBBox}</ActionButton>}
+                                {canUnload && <ActionButton onClick={releaseMemory}><MemoryStick size={12} /> Libérer la mémoire</ActionButton>}
+                                {canDownload && <ActionButton onClick={() => downloadLocalModel()}><Download size={12} /> Télécharger {MODEL_NAMES.bbox} ({MODEL_SIZES.bbox})</ActionButton>}
+                                {canLoad && <ActionButton onClick={() => loadLocalModel()} variant="green"><CheckCircle2 size={12} /> Charger {MODEL_NAMES.bbox}</ActionButton>}
+                                {canDownloadText && <ActionButton onClick={() => downloadLocalTextModel()}><Download size={12} /> Télécharger {MODEL_NAMES.text} ({MODEL_SIZES.text})</ActionButton>}
+                                {canLoadText && <ActionButton onClick={() => loadLocalTextModel()} variant="green"><CheckCircle2 size={12} /> Charger {MODEL_NAMES.text}</ActionButton>}
+                                {canDownloadSurya && <ActionButton onClick={() => downloadLocalSuryaModel()}><Download size={12} /> Télécharger {MODEL_NAMES.surya} ({MODEL_SIZES.surya})</ActionButton>}
+                                {canLoadSurya && <ActionButton onClick={() => loadLocalSuryaModel()} variant="green"><CheckCircle2 size={12} /> Charger {MODEL_NAMES.surya}</ActionButton>}
+                                {canDownloadSuryaBBox && <ActionButton onClick={() => downloadLocalSuryaBBoxModel()}><Download size={12} /> Télécharger {MODEL_NAMES.suryaBBox} ({MODEL_SIZES.suryaBBox})</ActionButton>}
+                                {canLoadSuryaBBox && <ActionButton onClick={() => loadLocalSuryaBBoxModel()} variant="green"><CheckCircle2 size={12} /> Charger {MODEL_NAMES.suryaBBox}</ActionButton>}
                             </div>
                         </div>
                     </div>

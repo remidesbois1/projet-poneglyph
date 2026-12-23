@@ -1,4 +1,6 @@
+// @ts-check
 import defaultPrompts from '@poneglyph/shared/llm-prompts.json';
+import { renderPrompt } from '@poneglyph/shared/prompt-template';
 
 const STORAGE_KEY = 'poneglyph:llm-prompts:v2';
 const STORAGE_TTL = 5 * 60 * 1000;
@@ -56,12 +58,12 @@ export async function getPromptContents() {
     }
 }
 
-export async function getPrompt(key) {
+export async function getPrompt(key, variables) {
     const contents = await getPromptContents();
     if (!(key in contents)) {
         throw new Error(`Prompt inconnu : ${key}`);
     }
-    return contents[key];
+    return renderPrompt(contents[key], variables);
 }
 
 export function invalidatePromptCache() {

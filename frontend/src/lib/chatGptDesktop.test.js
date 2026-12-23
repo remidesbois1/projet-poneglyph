@@ -33,6 +33,23 @@ describe('chatGptDesktop', () => {
 
     afterEach(() => vi.unstubAllGlobals());
 
+    it('asks for an update when the installed app does not know a command', async () => {
+        invoke.mockRejectedValue('run_chatgpt_page_description not allowed. Command not found');
+        await expect(runChatGptPageDescription(new Blob(['image'], { type: 'image/png' })))
+            .rejects.toThrow(/Mettez l’application à jour/);
+    });
+
+    it('can be withdrawn from every installed app by the site', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CHATGPT_DESKTOP_ENABLED', 'false');
+        vi.resetModules();
+        const disabled = await import('./chatGptDesktop');
+        vi.unstubAllEnvs();
+        vi.resetModules();
+        await expect(disabled.getChatGptStatus()).resolves.toMatchObject({ available: false, connected: false });
+        await expect(disabled.runChatGptPageOcr(new Blob(['image'], { type: 'image/png' }))).rejects.toThrow(/désactivée/);
+        expect(invoke).not.toHaveBeenCalled();
+    });
+
     it('reads the in-memory desktop authentication status', async () => {
         invoke.mockResolvedValue({ connected: true, email: 'reader@example.com', model: 'gpt-5.6-luna' });
         await expect(getChatGptStatus()).resolves.toMatchObject({

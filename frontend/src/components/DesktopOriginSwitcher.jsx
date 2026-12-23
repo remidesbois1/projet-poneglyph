@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Globe, Loader2, Monitor } from 'lucide-react';
+import { getDesktopInfo, resolveDesktopInvoke } from '@/lib/desktopShell';
 import { cn } from '@/lib/utils';
 
 const TARGETS = [
@@ -31,23 +32,17 @@ function getCurrentPath() {
     return `${window.location.pathname}${window.location.search}${window.location.hash}`;
 }
 
-async function resolveTauriInvoke() {
-    if (typeof window === 'undefined') return null;
-
-    const { invoke, isTauri } = await import('@tauri-apps/api/core');
-    if (isTauri()) return invoke;
-
-    for (let i = 0; i < 20; i++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        if (window.__TAURI_INTERNALS__) return invoke;
-    }
-
-    return null;
+/** `invoke` when the installed app can open another origin, otherwise null. */
+async function resolveOriginInvoke() {
+    const invoke = await resolveDesktopInvoke({ waitMs: 2000 });
+    if (!invoke) return null;
+    // Only an explicit refusal hides the switcher: 1.0.1 cannot answer, and it still accepts localhost.
+    const info = await getDesktopInfo(invoke).catch(() => null);
+    return info?.localOriginEnabled === false ? null : invoke;
 }
 
 export default function DesktopOriginSwitcher() {
     const [invoke, setInvoke] = useState(null);
-    const [isTauri, setIsTauri] = useState(false);
     const [currentTarget, setCurrentTarget] = useState(() => {
         if (typeof window === 'undefined') return null;
         return currentTargetFromOrigin(window.location.origin);
@@ -58,17 +53,11 @@ export default function DesktopOriginSwitcher() {
     useEffect(() => {
         let cancelled = false;
 
-        async function detectTauri() {
-            const resolvedInvoke = await resolveTauriInvoke();
+        resolveOriginInvoke().then((resolvedInvoke) => {
             if (cancelled) return;
             setInvoke(() => resolvedInvoke);
-            setIsTauri(Boolean(resolvedInvoke));
-            if (typeof window !== 'undefined') {
-                setCurrentTarget(currentTargetFromOrigin(window.location.origin));
-            }
-        }
-
-        detectTauri();
+            setCurrentTarget(currentTargetFromOrigin(window.location.origin));
+        });
         return () => {
             cancelled = true;
         };
@@ -95,7 +84,7 @@ export default function DesktopOriginSwitcher() {
         }
     }, [currentTarget, invoke, pendingTarget]);
 
-    if (!isTauri) return null;
+    if (!invoke) return null;
 
     return (
         <div className="fixed bottom-3 right-3 z-[80] hidden max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-200 bg-white/95 p-1.5 text-slate-800 shadow-xl backdrop-blur sm:block">
