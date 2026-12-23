@@ -1,3 +1,4 @@
+// @ts-check
 export const ANNEXE_AUTO_DELETE_THRESHOLD = 0.99;
 export const SUMMARY_CANDIDATE_THRESHOLD = 0.8;
 const DOUBLE_PAGE_ASPECT_FACTOR = 1.65;
