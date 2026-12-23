@@ -36,7 +36,6 @@ def recover_checkpoint(args: argparse.Namespace) -> dict:
 
     model = PPOCRV6SmallRecForTextRecognition.from_pretrained(
         base_model_dir,
-        trust_remote_code=True,
     )
     state = model.state_dict()
     recovered = {key: value.detach().clone() for key, value in state.items()}
@@ -129,7 +128,7 @@ def recover_checkpoint(args: argparse.Namespace) -> dict:
     model.save_pretrained(output_dir, safe_serialization=True)
 
     processor_source = onnx_dir if (onnx_dir / "preprocessor_config.json").exists() else base_model_dir
-    processor = AutoProcessor.from_pretrained(processor_source, trust_remote_code=True)
+    processor = AutoProcessor.from_pretrained(processor_source)
     processor.save_pretrained(output_dir)
 
     for name in ("config.json", "preprocessor_config.json"):

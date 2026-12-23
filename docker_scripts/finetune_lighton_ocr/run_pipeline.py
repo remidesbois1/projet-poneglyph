@@ -24,8 +24,9 @@ load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
 load_dotenv(PROJECT_ROOT / ".env")
 
 from common_training.artifacts import standard_pipeline_summary, write_json  # noqa: E402
-from common_training.env import env_bool, training_job_id, training_provider  # noqa: E402
+from common_training.env import env_bool, step_environment, training_job_id, training_provider  # noqa: E402
 from common_training.provider import provider_from_env  # noqa: E402
+from common_training.publish_guard import publish_folder  # noqa: E402
 
 
 DEFAULT_HF_REPO = "Remidesbois/poneglyph-lightonocr2-1b-bubble-fr"
@@ -119,7 +120,7 @@ def run_step(label, script, *script_args):
     print(label, flush=True)
     result = subprocess.run(
         [sys.executable, "-u", script, *script_args],
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        env={**step_environment(script), "PYTHONUNBUFFERED": "1"},
     )
     if result.returncode != 0:
         raise RuntimeError(f"{script} failed with exit code {result.returncode}")
@@ -151,7 +152,6 @@ def print_env_presence():
         "LIGHTON_AUTO_BATCH",
         "LIGHTON_IMAGE_LONGEST_EDGE",
         "LIGHTON_HARD_EXAMPLE_SFT",
-        "LIGHTON_BASELINE_BENCHMARK",
         "LIGHTON_BASELINE_TRAIN_SECONDS",
         "RUNPOD_API_KEY",
         "RUNPOD_POD_ID",
@@ -306,11 +306,9 @@ def maybe_upload_to_hf(require_current_gate=False):
     api = HfApi()
     api.create_repo(repo_id=repo_id, exist_ok=True, private=env_bool("HF_PRIVATE", False))
     print(f"Uploading merged weights to Hugging Face: {repo_id}", flush=True)
-    api.upload_folder(
-        folder_path=str(final_model_dir()),
-        repo_id=repo_id,
-        repo_type="model",
-        commit_message="Upload LightOnOCR Poneglyph fine-tuned model",
+    publish_folder(
+        api, final_model_dir(), repo_id, "Upload LightOnOCR Poneglyph fine-tuned model",
+        extra=("benchmark_val.json", "benchmark_test.json", "quality_gate.json", "training_recipe.json"),
     )
     print("Hugging Face upload complete.", flush=True)
 

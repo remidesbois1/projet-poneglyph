@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import export_dataset as export
 
@@ -16,27 +17,26 @@ class ReferenceSplitTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-    def test_preserves_old_assignments_and_assigns_new_pages_stably(self):
-        with tempfile.TemporaryDirectory() as root:
+    TOMES = {str(page): "m:1" for page in range(1, 6)} | {"6": "m:3", "7": "m:4"}
+    MANIFEST = {"sha256": "x", "seed": 42, "val_share": 0.15, "test_share": 0.15,
+                "tomes": {"m:1": "train", "m:3": "test", "m:4": "blind"}}
+
+    def test_preserves_old_assignments_and_splits_new_pages_by_tome(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(export, "load_manifest", lambda: self.MANIFEST):
             self.write_reference(root, {"train": ["1", "2"], "val": ["3"], "test": ["4"]})
-            original = export.split_pages(["1", "2", "3", "4", "5", "6"], root)
-            expanded = export.split_pages(["7", "6", "5", "4", "3", "2", "1"], root)
-            self.assertIn("1", original["train"])
-            self.assertIn("3", original["val"])
-            self.assertIn("4", original["test"])
-            for split, pages in original.items():
-                self.assertTrue(set(pages).issubset(expanded[split]))
-            self.assertEqual(sum(map(len, expanded.values())), 7)
+            splits = export.split_pages(self.TOMES, root)
+        # Page 7 belongs to a blind tome: it is in no split.
+        self.assertEqual(splits, {"train": ["1", "2", "5"], "val": ["3"], "test": ["4", "6"]})
 
     def test_rejects_leaking_and_incomplete_reference(self):
         with tempfile.TemporaryDirectory() as root:
             self.write_reference(root, {"train": ["1"], "val": ["1"], "test": ["3"]})
             with self.assertRaisesRegex(ValueError, "appears in"):
-                export.split_pages(["1", "2", "3"], root)
+                export.split_pages({"1": "m:1", "2": "m:1", "3": "m:1"}, root)
         with tempfile.TemporaryDirectory() as root:
             self.write_reference(root, {"train": ["1"], "val": ["2"]})
             with self.assertRaises(FileNotFoundError):
-                export.split_pages(["1", "2", "3"], root)
+                export.split_pages({"1": "m:1", "2": "m:1", "3": "m:1"}, root)
 
 
 if __name__ == "__main__":

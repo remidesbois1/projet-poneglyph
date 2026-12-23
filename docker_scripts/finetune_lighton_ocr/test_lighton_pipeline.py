@@ -89,34 +89,35 @@ class LightOnPipelineTests(unittest.TestCase):
         self.assertEqual(found, payload)
         self.assertEqual(kind, "near")
 
-    def test_frozen_manifest_keeps_test_and_assigns_new_pages_outside_test(self):
+    def split(self, tomes, frozen=None):
+        shared = {"sha256": "x", "seed": 42, "val_share": 0.15, "test_share": 0.15,
+                  "tomes": {"m:1": "train", "m:2": "val", "m:3": "test", "m:4": "blind"}}
         with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp)
-            manifest = output / "split_manifest.json"
-            manifest.write_text(
-                json.dumps(
-                    {
-                        "splits": {
-                            "train": ["train-page"],
-                            "val": ["val-page"],
-                            "test": ["test-page"],
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-            with patch.object(export_dataset, "OUTPUT_DIR", output), patch.object(
-                export_dataset, "SPLIT_MANIFEST", manifest
-            ):
-                first = export_dataset.split_pages(
-                    ["train-page", "val-page", "test-page", "new-page"]
-                )
-                second = export_dataset.split_pages(
-                    ["train-page", "val-page", "test-page", "new-page"]
-                )
-            self.assertEqual(first, second)
-            self.assertEqual(first["test"], ["test-page"])
-            self.assertNotIn("new-page", first["test"])
+            manifest = Path(tmp) / "split_manifest.json"
+            if frozen:
+                manifest.write_text(json.dumps(frozen), encoding="utf-8")
+            published = {"test": [7], "test_sample_ids": [70]}
+            with patch.multiple(export_dataset, OUTPUT_DIR=Path(tmp), SPLIT_MANIFEST=manifest,
+                                historical_split=lambda _: published, load_manifest=lambda: shared):
+                splits = export_dataset.split_pages(tomes)
+                return splits, json.loads(manifest.read_text(encoding="utf-8")), export_dataset.split_pages(tomes)
+
+    def test_published_test_is_kept_and_other_held_out_pages_are_dropped(self):
+        splits, manifest, again = self.split({7: "m:1", 1: "m:1", 2: "m:2", 3: "m:3", 4: "m:4"})
+        self.assertEqual(splits, {"train": [1], "val": [2], "test": [7]})
+        self.assertEqual(manifest["held_out_page_ids"], ["3", "4"])
+        self.assertEqual(manifest["test_sample_ids"], ["70"])
+        self.assertEqual(again, splits)
+
+    def test_frozen_manifest_wins_over_the_shared_split(self):
+        frozen = {"test_sample_ids": ["9"], "splits": {"train": ["3"], "val": ["1"], "test": ["2"]}}
+        splits, manifest, _ = self.split({1: "m:1", 2: "m:1", 3: "m:3", 5: "m:1"}, frozen)
+        self.assertEqual(splits, {"train": [3, 5], "val": [1], "test": [2]})
+        self.assertEqual(manifest["test_sample_ids"], ["9"])
+
+    def test_export_stops_without_the_published_test_pages(self):
+        with self.assertRaisesRegex(RuntimeError, "refusing to invent"):
+            self.split({1: "m:1", 2: "m:2"})
 
     def test_page_bootstrap_recognizes_clear_improvement(self):
         current = []
@@ -163,34 +164,41 @@ class LightOnPipelineTests(unittest.TestCase):
                 (previous / "version.txt").read_text(encoding="utf-8"), "old"
             )
 
-    def test_quality_gate_requires_speed_evidence(self):
-        metrics = {
-            "strict": {
-                "cer": 0.001,
-                "exact_match": 0.99,
-            }
-        }
+    def gate(self, candidate, baseline, shared=10, better=True, seconds="200"):
+        metrics = {"sample_count": 10, "strict": {"cer": candidate, "exact_match": 0.95}}
         comparison = {
-            "available": True,
-            "bootstrap": {
-                "shared_sample_count": 1128,
-                "statistically_better": True,
-            },
+            "baseline_model": "release",
+            "aligned_metrics": {"cer": baseline, "exact_match": 0.90},
+            "bootstrap": {"shared_sample_count": shared, "statistically_better": better},
         }
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            "os.environ",
-            {
-                "LIGHTON_BASELINE_TRAIN_SECONDS": "0",
-                "LIGHTON_ALLOW_MISSING_SPEED_BASELINE": "0",
-            },
-            clear=False,
-        ), patch.object(train_lighton_ocr, "OUTPUT_DIR", Path(tmp)):
-            gate = train_lighton_ocr.quality_gate(
-                metrics, comparison, training_seconds=100
-            )
+        environment = {"LIGHTON_BASELINE_TRAIN_SECONDS": seconds, "LIGHTON_ALLOW_MISSING_SPEED_BASELINE": "0"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", environment), \
+                patch.object(train_lighton_ocr, "OUTPUT_DIR", Path(tmp)):
+            return train_lighton_ocr.quality_gate(metrics, comparison, training_seconds=100)
+
+    def test_quality_gate_beats_the_release_on_validation(self):
+        gate = self.gate(0.003, 0.004)
+        self.assertTrue(gate["release_ready"])
+        self.assertEqual(gate["split"], "val")
+        self.assertFalse(self.gate(0.005, 0.004)["quality_pass"])
+        self.assertFalse(self.gate(0.003, 0.004, better=False)["quality_pass"])
+        self.assertFalse(self.gate(0.003, 0.004, shared=9)["quality_pass"])
+
+    def test_quality_gate_requires_speed_evidence(self):
+        gate = self.gate(0.001, 0.004, seconds="0")
         self.assertTrue(gate["quality_pass"])
-        self.assertFalse(gate["speed_pass"])
         self.assertFalse(gate["release_ready"])
+
+    def test_model_folder_receives_aggregates_only(self):
+        samples = [{"id": 1, "page_id": 1, "reference": "Bonjour", "prediction": "Bonjour", "strict_prediction": "Bonjour",
+                    "raw_prediction": "Bonjour", "image_width": 10, "image_height": 10, "aspect_ratio": 1.0}]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(train_lighton_ocr, "OUTPUT_DIR", Path(tmp)):
+            train_lighton_ocr.save_benchmark(Path(tmp, "model"), "test", {"cer": 0.0}, samples)
+            public = Path(tmp, "model", "benchmark_test.json").read_text(encoding="utf-8")
+            private = Path(tmp, "private_benchmarks", "test.json").read_text(encoding="utf-8")
+        self.assertNotIn("Bonjour", public)
+        self.assertIn("Bonjour", private)
+        self.assertEqual(json.loads(public)["metrics"], {"cer": 0.0})
 
 
 if __name__ == "__main__":

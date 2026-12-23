@@ -9,10 +9,11 @@ python-dotenv
 pyyaml
 requests
 safetensors
-scikit-learn
 supabase
 tqdm
 transformers
 ultralytics>=8.4.0
 onnx
 onnxruntime
+boto3
+rapidfuzz

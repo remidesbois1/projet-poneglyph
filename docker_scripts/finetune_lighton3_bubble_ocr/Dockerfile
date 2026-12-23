@@ -3,6 +3,8 @@ WORKDIR /app/finetune_lighton3_bubble_ocr
 COPY docker_scripts/finetune_surya_bubble_ocr/*.py /app/finetune_surya_bubble_ocr/
 COPY docker_scripts/common_training /app/common_training
 COPY packages/shared/src/llm-prompts.json /packages/shared/src/llm-prompts.json
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
 COPY docker_scripts/finetune_lighton3_bubble_ocr/*.py ./
 ENV LIGHTON3_BUBBLE_DATASET_DIR=/data/bubbles
 ENV LIGHTON3_BUBBLE_OUTPUT_DIR=/workspace/outputs/rtx5090-20261012-bubble

@@ -3,31 +3,24 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common_training.metrics import edit_distance  # noqa: E402
 
 
 def normalize(text):
     return re.sub(r"\s+", " ", str(text or "").strip())
 
 
-def distance(a, b):
-    if len(a) < len(b):
-        a, b = b, a
-    previous = list(range(len(b) + 1))
-    for i, x in enumerate(a, 1):
-        current = [i]
-        for j, y in enumerate(b, 1):
-            current.append(min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (x != y)))
-        previous = current
-    return previous[-1]
-
-
 def measure(reference, prediction):
     ref, pred = normalize(reference), normalize(prediction)
-    return [distance(ref, pred), len(ref), distance(ref.split(), pred.split()), len(ref.split()), int(ref == pred)]
+    return [edit_distance(ref, pred), len(ref), edit_distance(ref.split(), pred.split()), len(ref.split()), int(ref == pred)]
 
 
 def aggregate(values):

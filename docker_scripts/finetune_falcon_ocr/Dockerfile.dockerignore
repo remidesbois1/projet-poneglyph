@@ -1,0 +1,12 @@
+# Allow-list: pages, crops, runs, weights and .env files never reach the build context.
+**
+!docker_scripts/common_training/*.py
+!docker_scripts/common_training/*.json
+!docker_scripts/finetune_falcon_ocr/*.py
+!docker_scripts/finetune_falcon_ocr/*.ps1
+!docker_scripts/finetune_falcon_ocr/*.bat
+!docker_scripts/finetune_falcon_ocr/requirements.txt
+!docker_scripts/finetune_falcon_ocr/Dockerfile
+!docker_scripts/finetune_falcon_ocr/Dockerfile.dockerignore
+!docker_scripts/finetune_falcon_ocr/README.md
+!docker_scripts/finetune_falcon_ocr/THIRD_PARTY_NOTICES.md

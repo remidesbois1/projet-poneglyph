@@ -110,7 +110,7 @@ def snapshot(run_dir):
     ids = [p["id"] for p in pages]
     for start in range(0, len(ids), 100):
         subset = ids[start:start + 100]
-        bubbles.extend(fetch("bulles", {"select": "id,id_page,x,y,w,h,statut", "id_page": "in.(" + ",".join(map(str, subset)) + ")"}))
+        bubbles.extend(fetch("bulles", {"select": "id,id_page,x,y,w,h,statut,transcription_provenance", "id_page": "in.(" + ",".join(map(str, subset)) + ")"}))
     data = {"created_at": now(), "manga_slug": "one-piece", "pages": pages, "bubbles": bubbles}
     write_json(target, data)
     print(f"Snapshot: {len(pages)} One Piece pages, {len(bubbles)} bubbles", flush=True)
@@ -168,6 +168,29 @@ def choose_splits(pages, seed=42):
     return result
 
 
+def eligible_pages(source):
+    """Pages whose boxes were all reviewed, with the reason of every rejection.
+
+    The training views hide unreviewed bubbles one by one: on a kept page, a hidden bubble
+    would become a false negative. Such a page is dropped as a whole here.
+    """
+    by_page = defaultdict(list)
+    for bubble in source["bubbles"]:
+        by_page[bubble["id_page"]].append(bubble)
+    skipped, candidates = Counter(), []
+    for page in source["pages"]:
+        active = [b for b in by_page[page["id"]] if b["statut"] != "Rejeté"]
+        if page["statut"] != "completed":
+            skipped["page_not_completed"] += 1
+        elif any(b["statut"] != "Validé" for b in active):
+            skipped["page_has_unvalidated_bubbles"] += 1
+        elif any(b.get("transcription_provenance") == "consensus_only" for b in active):
+            skipped["page_has_machine_consensus_bubbles"] += 1
+        else:
+            candidates.append((page, active))
+    return candidates, skipped
+
+
 def prepare_dataset(run_dir, workers=12, seed=42):
     run_dir = Path(run_dir).resolve()
     manifest_path = run_dir / "dataset/manifest.json"
@@ -179,20 +202,7 @@ def prepare_dataset(run_dir, workers=12, seed=42):
         return result
     source = snapshot(run_dir)
     load_settings()
-    by_page = defaultdict(list)
-    for bubble in source["bubbles"]:
-        by_page[bubble["id_page"]].append(bubble)
-    skipped = Counter()
-    candidates = []
-    for page in source["pages"]:
-        if page["statut"] != "completed":
-            skipped["page_not_completed"] += 1
-            continue
-        active = [b for b in by_page[page["id"]] if b["statut"] != "Rejeté"]
-        if any(b["statut"] != "Validé" for b in active):
-            skipped["page_has_unvalidated_bubbles"] += 1
-            continue
-        candidates.append((page, active))
+    candidates, skipped = eligible_pages(source)
     image_dir = run_dir / "dataset/images"
     label_dir = run_dir / "dataset/labels"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -277,7 +287,7 @@ def prepare_dataset(run_dir, workers=12, seed=42):
         stats[name] = {"pages": len(records), "bubbles": sum(len(p["boxes"]) for p in records), "negative_pages": sum(not p["boxes"] for p in records), "chapters": sorted({p["chapter_number"] for p in records})}
     config = {"path": (run_dir / "dataset").as_posix(), "train": "train.txt", "val": "val.txt", "test": "test.txt", "names": {0: "bubble"}}
     (run_dir / "dataset/data.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    manifest = {"created_at": now(), "source_created_at": source["created_at"], "manga_slug": "one-piece", "seed": seed, "source_page_count": len(source["pages"]), "source_statuses": dict(Counter(p["statut"] for p in source["pages"])), "source_bubble_statuses": dict(Counter(b["statut"] for b in source["bubbles"])), "policy": "completed pages; all non-rejected bubbles validated; no text filter; chapter-disjoint 70/15/15; exact pixel deduplication", "skipped": dict(skipped), "duplicate_audit": duplicate_audit, "clipped_boxes": sum(p["clipped_boxes"] for p in unique), "duplicate_labels": sum(p["duplicate_labels"] for p in unique), "split_stats": stats, "splits": splits}
+    manifest = {"created_at": now(), "source_created_at": source["created_at"], "manga_slug": "one-piece", "seed": seed, "source_page_count": len(source["pages"]), "source_statuses": dict(Counter(p["statut"] for p in source["pages"])), "source_bubble_statuses": dict(Counter(b["statut"] for b in source["bubbles"])), "policy": "completed pages; all non-rejected bubbles validated, none from a machine consensus; no text filter; chapter-disjoint 70/15/15; exact pixel deduplication", "skipped": dict(skipped), "duplicate_audit": duplicate_audit, "clipped_boxes": sum(p["clipped_boxes"] for p in unique), "duplicate_labels": sum(p["duplicate_labels"] for p in unique), "split_stats": stats, "splits": splits}
     write_json(manifest_path, manifest)
     print(json.dumps(stats, ensure_ascii=True), flush=True)
     return manifest

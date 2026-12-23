@@ -14,7 +14,7 @@ if ($taskActive.Count -gt 0) { throw 'An OCR GPU job is active; inspect its prog
 $taskInitialPath = Join-Path $taskDirectory "outputs\$InitialCheckpoint"
 if (-not (Test-Path -LiteralPath (Join-Path $taskInitialPath 'config.json'))) { throw 'Starting native checkpoint is missing.' }
 if ($Build) {
-    docker build -t $taskImage -f (Join-Path $taskDirectory 'Dockerfile') $taskRepository
+    python (Join-Path $taskRepository 'docker_scripts/common_training/docker_guard.py') --dockerfile (Join-Path $taskDirectory 'Dockerfile') --context $taskRepository --tag $taskImage
     if ($LASTEXITCODE -ne 0) { throw 'Image build failed' }
 }
 $taskContainer = if ($Smoke) { 'lighton3-cer-refinement-smoke' } else { 'lighton3-cer-refinement' }

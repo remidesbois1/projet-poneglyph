@@ -71,11 +71,11 @@ la signature du client uniquement, à partir de sa réponse HTTPS.
    Les références vides, coordonnées invalides et pages absentes sont comptabilisées
    par identifiant dans `dataset_report.json`. Une erreur de téléchargement ou de
    décodage fait échouer l’export, plutôt que réduire silencieusement le corpus.
-2. Répartition stable d’environ 70/15/15 par **page**. Les pages reliées par une
-   image de page ou un crop exactement identique restent ensemble. Les doublons
-   sont conservés : chaque annotation exploitable sera vue au réentraînement final.
-   Les quasi-doublons et les pages d’une même série ne sont pas tous regroupés ;
-   ces scores ne sont donc pas un benchmark sur des séries totalement inconnues.
+2. Répartition par **tomes entiers**, avec le split partagé de tous les modèles
+   (`common_training/split_manifest.json`). Une page identique à une page réservée
+   rejoint son split ; un crop d’entraînement identique à un crop réservé est retiré.
+   Les exclusions sont comptées. Les tomes aveugles ne sont jamais exportés.
+   `PONEGLYPH_HISTORICAL_SPLIT=falcon-bubble` conserve le découpage du modèle publié.
 3. Fine-tuning complet sur train, CER génératif sur **toute** la validation à
    chaque époque, sélection du meilleur checkpoint et early stopping. Le modèle
    doit au moins égaler le CER de validation de Falcon de base pour être publié.
@@ -182,16 +182,15 @@ Le dossier `outputs/release/` destiné au Hub contient :
 
 - poids complets, tokenizer, configuration et fichiers Python du modèle ;
 - `evaluated/` : checkpoint indépendant évalué, si refit activé ;
-- `benchmark_test.json`, `benchmark_base_test.json`, `predictions_test.csv` ;
+- `benchmark_test.json` et `benchmark_base_test.json`, sans texte ;
 - CER/WER corpus, CER strict, exact match, taux de sorties vides et tronquées ;
 - intervalle CER à 95 % par bootstrap de pages, analyses par longueur/forme ;
 - courbes d’apprentissage, comparaison avant/après et distribution des erreurs ;
-- images de bulles avec référence et prédiction : six plus grosses erreurs,
-  puis jusqu’à deux textes exacts ;
 - fiche modèle, empreinte du corpus, paramètres, versions et code d’entraînement.
 
-Les URLs de stockage des pages, le dataset complet et les états d’optimiseur ne
-sont pas publiés. Le commit Hugging Face intervient seulement quand tous les
+Les crops d’exemple et `predictions_test.csv` sont écrits dans `outputs/private_analysis/`.
+Aucune image, transcription ou prédiction n’est publiée, ni le dataset, ni les états
+d’optimiseur ; l’envoi est refusé si un tel fichier est présent. Le commit Hugging Face intervient seulement quand tous les
 artefacts existent et leurs empreintes ont été enregistrées. En cas d’erreur
 réseau après l’entraînement :
 
@@ -230,7 +229,8 @@ peuvent pas écrire dans le même dossier de sortie en même temps.
 ## Docker Linux
 
 ```bash
-docker build -t poneglyph/falcon-ocr:5090 docker_scripts/finetune_falcon_ocr
+python docker_scripts/common_training/docker_guard.py --context . \
+  --dockerfile docker_scripts/finetune_falcon_ocr/Dockerfile --tag poneglyph/falcon-ocr:5090
 docker run --rm --init --gpus device=0 --shm-size 16g \
   --env-file .env \
   --mount type=bind,src="$PWD/docker_scripts/finetune_falcon_ocr/dataset",dst=/workspace/falcon_dataset \

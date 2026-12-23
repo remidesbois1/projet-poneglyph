@@ -1,14 +1,7 @@
 @echo off
-chcp 65001 >nul
-set DOCKER_USER=remidesbois
-set IMAGE_NAME=lighton-ocr-bbox-finetune
-set TAG=latest
-
-docker build -f "%~dp0Dockerfile" -t %DOCKER_USER%/%IMAGE_NAME%:%TAG% "%~dp0.."
-if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
-
-docker push %DOCKER_USER%/%IMAGE_NAME%:%TAG%
-if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
-
-echo Image pushed successfully.
-pause
+setlocal
+rem Build and push the LightOnOCR 2 page training image.
+rem docker_guard refuses pages, datasets, weights and .env files before and after the build.
+if "%IMAGE%"=="" set IMAGE=remidesbois/lighton-ocr-bbox-finetune:latest
+python "%~dp0..\common_training\docker_guard.py" --dockerfile "%~dp0Dockerfile" --context "%~dp0..\.." --tag "%IMAGE%" --push
+exit /b %ERRORLEVEL%

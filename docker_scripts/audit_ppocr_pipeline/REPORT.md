@@ -110,7 +110,7 @@ Le candidat manque encore la première ligne « C'EST UN CADEAU » dans la bulle
 
 La précision et le rappel absolus du détecteur de lignes ne sont pas connus : ce dataset contient des annotations de bulles et de texte, pas une vérité terrain exhaustive des lignes. Les récupérations observées et le gain OCR sont mesurés ; un taux de rappel de lignes ne doit pas être inventé.
 
-Sources : `summary.json` → `validation`, `selection`, `review.validation_line_recovery` ; [worker OCR](../../frontend/src/workers/ocr.worker.js), lignes 261 à 299 ; [overlay des lignes](results/visual/missed_lines_1.png) et [suite](results/visual/missed_lines_7.png).
+Sources : `summary.json` → `validation`, `selection`, `review.validation_line_recovery` ; [worker OCR](../../frontend/src/workers/ocr.worker.js), lignes 261 à 299 ; images annotées des lignes manquées, locales et hors dépôt (`results/visual/missed_lines_*.png`).
 
 ### Prétraitement et recadrage
 
@@ -171,9 +171,9 @@ L'image 5750 contient visiblement un seul `!`, mais la référence en attend deu
 
 **Action :** établir une convention de transcription pour casse, césures, espaces, ponctuation et citations ; faire revoir les exemples ambigus ; créer une nouvelle version des annotations avec journal des corrections. Conserver la structure par lignes assez longtemps pour traiter les césures selon leur contexte, ou entraîner la transcription sur des exemples cohérents de ces deux types de jonction.
 
-![Exemples résiduels avec les boîtes de lignes du candidat](results/visual/residual_cases.png)
+Les exemples résiduels avec les boîtes de lignes du candidat sont dans `results/visual/residual_cases.png`. Cette image montre des planches : elle reste locale, hors dépôt.
 
-Sources : `summary.json` → `review.ordinary_test_failures` et `review.remaining_test_errors` ; images du snapshot local.
+Sources : `summary.json` → `review.ordinary_test_failures` et `review.remaining_test_errors` (identifiants et scores ; les textes sont dans `results/summary.private.json`, local) ; images du snapshot local.
 
 ### Cases et ordre de lecture
 
@@ -185,7 +185,7 @@ La vérité terrain d'ordre demande aussi une révision. Sur la page 476, l'ordr
 
 **Action :** revoir visuellement les 31 pages en désaccord, en distinguant annotation, détection de cases, assignation et ranking ; ensuite seulement constituer les exemples d'entraînement correspondants. Le tri interne des lignes par bandes verticales dans le worker mérite des cas de test de disposition complexe, mais cet audit n'a pas établi qu'il constituait une cause majeure des erreurs observées.
 
-Sources : `summary.json` → `page_detection.order`, `snapshot.invalid_order_pages` ; [page 356](results/visual/order_356.png), [page 476](results/visual/order_476.png) ; [worker de détection](../../frontend/src/workers/detection.worker.js), lignes 886, 924 et 1008.
+Sources : `summary.json` → `page_detection.order`, `snapshot.invalid_order_pages` ; pages 356 et 476 (`results/visual/order_*.png`, images locales) ; [worker de détection](../../frontend/src/workers/detection.worker.js), lignes 886, 924 et 1008.
 
 ## Test d'un routeur primitif pour les textes atypiques
 

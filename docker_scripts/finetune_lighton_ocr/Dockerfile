@@ -1,3 +1,4 @@
+# Build context: repository root.
 # 1. Reproducible Ampere image for RTX 3090 (24 GB, BF16/TF32)
 FROM pytorch/pytorch:2.7.0-cuda12.8-cudnn9-devel
 
@@ -22,11 +23,16 @@ WORKDIR /app
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
 # 5. Dependency management (Cached layer)
-COPY finetune_lighton_ocr/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY docker_scripts/finetune_lighton_ocr/requirements.txt docker_scripts/finetune_lighton_ocr/constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 # 6. Final application code (Fastest changing layer)
-COPY finetune_lighton_ocr/ /app/
-COPY common_training/ /app/common_training/
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
+ENV PONEGLYPH_PROMPTS_FILE=/app/packages/shared/src/llm-prompts.json
+COPY docker_scripts/common_training /app/common_training
+COPY packages/shared/src/llm-prompts.json /app/packages/shared/src/llm-prompts.json
+COPY docker_scripts/finetune_lighton_ocr /app/finetune_lighton_ocr
+WORKDIR /app/finetune_lighton_ocr
 
 CMD ["python", "run_pipeline.py"]

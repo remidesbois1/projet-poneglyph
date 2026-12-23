@@ -1,20 +1,8 @@
-*
-!docker_scripts/
-!docker_scripts/common_training/
-!docker_scripts/common_training/**
-!docker_scripts/finetune_surya_bubble_ocr/
-!docker_scripts/finetune_surya_bubble_ocr/**
-!packages/
-!packages/shared/
-!packages/shared/src/
+# Allow-list: pages, crops, runs, weights and .env files never reach the build context.
+**
+!docker_scripts/common_training/*.py
+!docker_scripts/common_training/*.json
+!docker_scripts/finetune_surya_bubble_ocr/*.py
+!docker_scripts/finetune_surya_bubble_ocr/requirements.txt
+!docker_scripts/finetune_surya_bubble_ocr/constraints.txt
 !packages/shared/src/llm-prompts.json
-**/.env
-**/.env.*
-**/__pycache__/
-**/*.pyc
-**/surya_bubble_dataset/
-**/hf-cache/
-**/outputs_surya_bubble_ocr/
-**/confidence_benchmark/
-**/*.log
-**/*.zip

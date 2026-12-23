@@ -21,7 +21,7 @@ if ($Batch -le 0 -or $Accum -le 0) { throw 'Batch and accumulation must be posit
 $active = @(docker ps --format '{{.Names}}' | Where-Object { $_ -match '^lighton3-bubble-(train|calibrate|baseline|test|finalize|verify-native)' })
 if ($active.Count -gt 0) { throw "A bubble workload is active: $($active -join ', ')" }
 if ($Build) {
-    docker build -t $taskImage -f (Join-Path $PSScriptRoot 'Dockerfile') $taskRoot
+    python (Join-Path $taskRoot 'docker_scripts/common_training/docker_guard.py') --dockerfile (Join-Path $PSScriptRoot 'Dockerfile') --context $taskRoot --tag $taskImage
     if ($LASTEXITCODE -ne 0) { throw 'Image build failed' }
 }
 $taskData = Join-Path $taskRoot 'docker_scripts\finetune_surya_bubble_ocr\surya_bubble_dataset'

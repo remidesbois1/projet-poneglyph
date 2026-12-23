@@ -699,93 +699,59 @@
     "provider": "wasm",
     "production_text_differences": [
       {
-        "id": 6300,
-        "node": "",
-        "browser": "!!"
+        "id": 6300
       },
       {
-        "id": 2531,
-        "node": "bBb",
-        "browser": "b"
+        "id": 2531
       },
       {
-        "id": 658,
-        "node": "",
-        "browser": "!!"
+        "id": 658
       },
       {
-        "id": 5750,
-        "node": "",
-        "browser": "!"
+        "id": 5750
       },
       {
-        "id": 6947,
-        "node": "",
-        "browser": "!"
+        "id": 6947
       },
       {
-        "id": 2319,
-        "node": "",
-        "browser": "!"
+        "id": 2319
       },
       {
-        "id": 6951,
-        "node": "Pour continuer de causer avec une mâchoire brisé.",
-        "browser": "Pour continuer de causer avec une mâchoire brisée."
+        "id": 6951
       },
       {
-        "id": 6516,
-        "node": "raaC",
-        "browser": "rac"
+        "id": 6516
       },
       {
-        "id": 1040,
-        "node": "",
-        "browser": "!"
+        "id": 1040
       },
       {
-        "id": 8175,
-        "node": "GumGum...",
-        "browser": "Gum gum..."
+        "id": 8175
       },
       {
-        "id": 4770,
-        "node": "",
-        "browser": "!!"
+        "id": 4770
       },
       {
-        "id": 5755,
-        "node": "R",
-        "browser": ""
+        "id": 5755
       }
     ],
     "candidate_text_differences": [
       {
-        "id": 2531,
-        "node": "i",
-        "browser": ""
+        "id": 2531
       },
       {
-        "id": 2617,
-        "node": "Comment en est-on arri-ves là ?",
-        "browser": "Comment en est-on arrives là ?"
+        "id": 2617
       }
     ],
     "jpeg_text_differences": [
       {
-        "id": 8175,
-        "png": "Gum gum...",
-        "jpeg": "Gum Gum..."
+        "id": 8175
       },
       {
-        "id": 5755,
-        "png": "Ka",
-        "jpeg": "Koa"
+        "id": 5755
       },
       {
-        "id": 2617,
-        "png": "Comment en est-on arrives là ?",
-        "jpeg": "Comment en est-on arrivés là ?"
+        "id": 2617
       }
     ],
     "scores": {
@@ -830,57 +796,37 @@
     "provider": "wasm",
     "production_text_differences": [
       {
-        "id": 4351,
-        "node": "",
-        "browser": "..."
+        "id": 4351
       },
       {
-        "id": 8553,
-        "node": "Patam",
-        "browser": "PAtam"
+        "id": 8553
       },
       {
-        "id": 2416,
-        "node": "",
-        "browser": "?"
+        "id": 2416
       },
       {
-        "id": 5412,
-        "node": "",
-        "browser": "!"
+        "id": 5412
       },
       {
-        "id": 5343,
-        "node": "Viouu",
-        "browser": "iouu"
+        "id": 5343
       },
       {
-        "id": 6717,
-        "node": "! Ll",
-        "browser": "Jgg"
+        "id": 6717
       },
       {
-        "id": 3562,
-        "node": "Spof",
-        "browser": "SPoa"
+        "id": 3562
       }
     ],
     "candidate_text_differences": [],
     "jpeg_text_differences": [
       {
-        "id": 2779,
-        "png": "Quiconque tombe amoureux en premier perd est une règle absolue",
-        "jpeg": "Quiconque en premier perd est une règle absolue"
+        "id": 2779
       },
       {
-        "id": 5343,
-        "png": "iouu. .",
-        "jpeg": "iouu."
+        "id": 5343
       },
       {
-        "id": 483,
-        "png": "...",
-        "jpeg": ". ."
+        "id": 483
       }
     ],
     "scores": {
@@ -1567,118 +1513,61 @@
       },
       "quote_stripping": [
         {
-          "id": 1128,
-          "reference": "\"L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois.\"",
-          "post": "\"L'abruti de m'a promis qu'il me libérerait au bout d'un mois. \"",
-          "text": "L'abruti de m'a promis qu'il me libérerait au bout d'un mois."
+          "id": 1128
         },
         {
-          "id": 2971,
-          "reference": "\"Homme... ique\", c'est tout ce que j'ai pu saisir.",
-          "post": "\"Homme... Ique\", c'est tout ce que j'ai pu saisir.",
-          "text": "Homme... Ique, c'est tout ce que j'ai pu saisir."
+          "id": 2971
         },
         {
-          "id": 3647,
-          "reference": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-          "post": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-          "text": "Vous n'avez toujours pas compris ce que signifie être pirate !"
+          "id": 3647
         },
         {
-          "id": 4379,
-          "reference": "Je vais continuer de remplir mon rôle de \"gardien de la forêt\".",
-          "post": "Je vais continuer de remplir mon rôle de \"gardien de la forêt\".",
-          "text": "Je vais continuer de remplir mon rôle de gardien de la forêt."
+          "id": 4379
         },
         {
-          "id": 4392,
-          "reference": "Tu mettras la main sur ce \"One Piece\"...",
-          "post": "Tu mettras la main sur ce \"One Piece\"...",
-          "text": "Tu mettras la main sur ce One Piece..."
+          "id": 4392
         },
         {
-          "id": 822,
-          "reference": "Cela veut dire que vous allez emprunter la route de \"Grand Line\" ?",
-          "post": "Cela veut dire que vous allez emprunter la route de \"Grand Line\" ?",
-          "text": "Cela veut dire que vous allez emprunter la route de Grand Line ?"
+          "id": 822
         },
         {
-          "id": 6952,
-          "reference": "Je vais faire de toi l'homme qui a capturé \"Kuro le machiavélique\" !",
-          "post": "Je vais faire de toi l'homme qui a capturé \"Kuro le machiavélique\" !",
-          "text": "Je vais faire de toi l'homme qui a capturé Kuro le machiavélique !"
+          "id": 6952
         },
         {
-          "id": 6662,
-          "reference": "Lorsque je dirai \"Jango\" tu nous laisseras passer.",
-          "post": "Lorsque je dirai \"ango\" tu nous laisseras passer.",
-          "text": "Lorsque je dirai ango tu nous laisseras passer."
+          "id": 6662
         },
         {
-          "id": 6293,
-          "reference": "\"Bonjour Klahadoll !\"",
-          "post": "\"Bonnour Klahadoll !\"",
-          "text": "Bonnour Klahadoll !"
+          "id": 6293
         },
         {
-          "id": 2274,
-          "reference": "À vous de jouer mes braves !! Préparez la \"Special Baggy Ball\" !!",
-          "post": "À vous de jouer mes braves !! Préparez la \"Special Baggy Ball\" !!",
-          "text": "À vous de jouer mes braves !! Préparez la Special Baggy Ball !!"
+          "id": 2274
         },
         {
-          "id": 787,
-          "reference": "\"Alors même si je dois y laisser la vie, je n'aurai aucun regret.\"",
-          "post": "\"Alors même si je dois y laisser la vie, je n'aurai aucun regret. \"",
-          "text": "Alors même si je dois y laisser la vie, je n'aurai aucun regret."
+          "id": 787
         },
         {
-          "id": 4205,
-          "reference": "Le... le \"One Piece\" ?!",
-          "post": "Le... Le \"One Piece\" ?!",
-          "text": "Le... Le One Piece ?!"
+          "id": 4205
         },
         {
-          "id": 2322,
-          "reference": "Qu'est-ce que tu veux dire par \"prête\" ? Prête à tuer de sang-froid ?",
-          "post": "Qu'est-ce que tu veux dire par \"prête\" ? Prête à tuer de sang-froid ?",
-          "text": "Qu'est-ce que tu veux dire par prête ? Prête à tuer de sang-froid ?"
+          "id": 2322
         },
         {
-          "id": 821,
-          "reference": "Dites Luffy, si vous partez à la poursuite du \"One Piece\"...",
-          "post": "Dites Luffy, si vous partez à la poursuite du \"One Piece...",
-          "text": "Dites Luffy, si vous partez à la poursuite du One Piece..."
+          "id": 821
         },
         {
-          "id": 282,
-          "reference": "Un trésor marin appelé aussi \"fruit du démon\" !!",
-          "post": "un trésor marin appelé aussi \"fruit du démon\" !!",
-          "text": "un trésor marin appelé aussi fruit du démon !!"
+          "id": 282
         },
         {
-          "id": 5647,
-          "reference": "Quand je dirai \"Jango\" vous vous relèverez doucement...",
-          "post": "Quand je dirai \"Jango\" vous vous relèverez Doucement...",
-          "text": "Quand je dirai Jango vous vous relèverez Doucement..."
+          "id": 5647
         },
         {
-          "id": 4206,
-          "reference": "Je compte bien y trouver le \"One Piece\" !!",
-          "post": "Je compte bien y trouver le \"One Piece\" !!",
-          "text": "Je compte bien y trouver le One Piece !!"
+          "id": 4206
         },
         {
-          "id": 786,
-          "reference": "\"C'est moi et moi seul qui ai décidé de devenir Roi des Pirates.\"",
-          "post": "\"C'est moi et moi seul qui ai décidé de devenir roi des pirates. \"",
-          "text": "C'est moi et moi seul qui ai décidé de devenir roi des pirates."
+          "id": 786
         },
         {
-          "id": 824,
-          "reference": "Vous savez qu'on l'appelle aussi le \"cimetière des pirates\"...",
-          "post": "Vous savez qu'on l'appelle aussi le 'cimetière des pirates\"...",
-          "text": "Vous savez qu'on l'appelle aussi le 'cimetière des pirates..."
+          "id": 824
         }
       ]
     },
@@ -1705,118 +1594,61 @@
       },
       "quote_stripping": [
         {
-          "id": 1128,
-          "reference": "\"L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois.\"",
-          "post": "\"L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois. \"",
-          "text": "L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois."
+          "id": 1128
         },
         {
-          "id": 2971,
-          "reference": "\"Homme... ique\", c'est tout ce que j'ai pu saisir.",
-          "post": "\"Homme... Ique\", c'est tout ce que j'ai pu saisir.",
-          "text": "Homme... Ique, c'est tout ce que j'ai pu saisir."
+          "id": 2971
         },
         {
-          "id": 3647,
-          "reference": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-          "post": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-          "text": "Vous n'avez toujours pas compris ce que signifie être pirate !"
+          "id": 3647
         },
         {
-          "id": 4379,
-          "reference": "Je vais continuer de remplir mon rôle de \"gardien de la forêt\".",
-          "post": "Je vais continuer de remplir mon rôle de \"gardien de la forêt\".",
-          "text": "Je vais continuer de remplir mon rôle de gardien de la forêt."
+          "id": 4379
         },
         {
-          "id": 4392,
-          "reference": "Tu mettras la main sur ce \"One Piece\"...",
-          "post": "Tu mettras la main sur ce \"One Piece\"...",
-          "text": "Tu mettras la main sur ce One Piece..."
+          "id": 4392
         },
         {
-          "id": 822,
-          "reference": "Cela veut dire que vous allez emprunter la route de \"Grand Line\" ?",
-          "post": "Cela veut dire que vous allez emprunter la route de \"Grand Line\" ?",
-          "text": "Cela veut dire que vous allez emprunter la route de Grand Line ?"
+          "id": 822
         },
         {
-          "id": 6952,
-          "reference": "Je vais faire de toi l'homme qui a capturé \"Kuro le machiavélique\" !",
-          "post": "Je vais faire de toi l'homme qui a capturé \"Kuro le machiavélique\" !",
-          "text": "Je vais faire de toi l'homme qui a capturé Kuro le machiavélique !"
+          "id": 6952
         },
         {
-          "id": 6662,
-          "reference": "Lorsque je dirai \"Jango\" tu nous laisseras passer.",
-          "post": "Lorsque je dirai \"ango\" tu nous laisseras passer.",
-          "text": "Lorsque je dirai ango tu nous laisseras passer."
+          "id": 6662
         },
         {
-          "id": 6293,
-          "reference": "\"Bonjour Klahadoll !\"",
-          "post": "\"Bonjour Klahadoll !\"",
-          "text": "Bonjour Klahadoll !"
+          "id": 6293
         },
         {
-          "id": 2274,
-          "reference": "À vous de jouer mes braves !! Préparez la \"Special Baggy Ball\" !!",
-          "post": "À vous de jouer mes braves !! Préparez la \"Special Baggy Ball\" !!",
-          "text": "À vous de jouer mes braves !! Préparez la Special Baggy Ball !!"
+          "id": 2274
         },
         {
-          "id": 787,
-          "reference": "\"Alors même si je dois y laisser la vie, je n'aurai aucun regret.\"",
-          "post": "\"alors même si je dois y laisser la vie, je n'aurai aucun regret. \"",
-          "text": "alors même si je dois y laisser la vie, je n'aurai aucun regret."
+          "id": 787
         },
         {
-          "id": 4205,
-          "reference": "Le... le \"One Piece\" ?!",
-          "post": "Le... Le \"One Piece\" ?!",
-          "text": "Le... Le One Piece ?!"
+          "id": 4205
         },
         {
-          "id": 2322,
-          "reference": "Qu'est-ce que tu veux dire par \"prête\" ? Prête à tuer de sang-froid ?",
-          "post": "Qu'est-ce que tu veux dire par \"prête\" ? Prête à tuer de sang-froid ?",
-          "text": "Qu'est-ce que tu veux dire par prête ? Prête à tuer de sang-froid ?"
+          "id": 2322
         },
         {
-          "id": 821,
-          "reference": "Dites Luffy, si vous partez à la poursuite du \"One Piece\"...",
-          "post": "Dites Luffy, si vous partez à la poursuite du \"One Piece...",
-          "text": "Dites Luffy, si vous partez à la poursuite du One Piece..."
+          "id": 821
         },
         {
-          "id": 282,
-          "reference": "Un trésor marin appelé aussi \"fruit du démon\" !!",
-          "post": "un trésor marin appelé aussi \"fruit du démon\" !!",
-          "text": "un trésor marin appelé aussi fruit du démon !!"
+          "id": 282
         },
         {
-          "id": 5647,
-          "reference": "Quand je dirai \"Jango\" vous vous relèverez doucement...",
-          "post": "Quand je dirai \"Jango\" vous vous relèverez Doucement...",
-          "text": "Quand je dirai Jango vous vous relèverez Doucement..."
+          "id": 5647
         },
         {
-          "id": 4206,
-          "reference": "Je compte bien y trouver le \"One Piece\" !!",
-          "post": "Je compte bien y trouver le \"One Piece\" !!",
-          "text": "Je compte bien y trouver le One Piece !!"
+          "id": 4206
         },
         {
-          "id": 786,
-          "reference": "\"C'est moi et moi seul qui ai décidé de devenir Roi des Pirates.\"",
-          "post": "\"C'est moi et moi seul qui ai décidé de devenir roi des pirates. \"",
-          "text": "C'est moi et moi seul qui ai décidé de devenir roi des pirates."
+          "id": 786
         },
         {
-          "id": 824,
-          "reference": "Vous savez qu'on l'appelle aussi le \"cimetière des pirates\"...",
-          "post": "Vous savez qu'on l'appelle aussi le 'cimetière des pirates\"...",
-          "text": "Vous savez qu'on l'appelle aussi le 'cimetière des pirates..."
+          "id": 824
         }
       ]
     }
@@ -1837,40 +1669,31 @@
       "unmatched_predictions_permissive": 2,
       "recovered_bubbles": [
         {
-          "id": 1377,
-          "reference": "Qu'est-ce que tu dis ?! Le fils du colonel m'a promis que si je tenais un mois, il me libérerait..."
+          "id": 1377
         },
         {
-          "id": 1666,
-          "reference": "Le colonel Morgan a perdu !!"
+          "id": 1666
         },
         {
-          "id": 2240,
-          "reference": "C'est parti !"
+          "id": 2240
         },
         {
-          "id": 3122,
-          "reference": "N°2 de la bande à Baggy Chef d'état-major Cabaji l'acrobate"
+          "id": 3122
         },
         {
-          "id": 3828,
-          "reference": "Gyahhhh !!"
+          "id": 3828
         },
         {
-          "id": 4185,
-          "reference": "Vingt ans, une éternité..."
+          "id": 4185
         },
         {
-          "id": 6197,
-          "reference": "Han, han... je dois..."
+          "id": 6197
         },
         {
-          "id": 7235,
-          "reference": "Ne t'inquiète pas pour eux."
+          "id": 7235
         },
         {
-          "id": 8201,
-          "reference": "Les gars, empêchez Sanji de se mettre en rogne !"
+          "id": 8201
         }
       ]
     },
@@ -1889,36 +1712,28 @@
       "unmatched_predictions_permissive": 9,
       "recovered_bubbles": [
         {
-          "id": 659,
-          "reference": "..."
+          "id": 659
         },
         {
-          "id": 938,
-          "reference": "Ce n'est pas bien de s'en prendre aux enfants."
+          "id": 938
         },
         {
-          "id": 1966,
-          "reference": "Hff"
+          "id": 1966
         },
         {
-          "id": 2853,
-          "reference": "Ouaf ! Ouaf !"
+          "id": 2853
         },
         {
-          "id": 3929,
-          "reference": "!"
+          "id": 3929
         },
         {
-          "id": 4461,
-          "reference": "Piment, Carotte, vous n'êtes que deux ?"
+          "id": 4461
         },
         {
-          "id": 4592,
-          "reference": "Qu'avez-vous fait du capitaine Usopp ?"
+          "id": 4592
         },
         {
-          "id": 4616,
-          "reference": "Qu'est-ce qu'il va y faire ?"
+          "id": 4616
         }
       ]
     },
@@ -2061,12 +1876,10 @@
     "page_order_eligible": 129,
     "extra_page_gt": [
       {
-        "id": 5122,
-        "reference": "Zzz"
+        "id": 5122
       },
       {
-        "id": 5123,
-        "reference": "Zzz"
+        "id": 5123
       }
     ]
   },
@@ -2074,10 +1887,6 @@
     "ordinary_test_failures": [
       {
         "id": 705,
-        "reference": "Même si... en vérité j'ai un rêve.",
-        "raw": "Même si... en vérité j'ai un rêve.",
-        "post": "Même si... En vérité j'ai un rêve.",
-        "text": "Même si... En vérité j'ai un rêve.",
         "confidence": 0.9913389752892887,
         "errors": 1,
         "content_errors": 0,
@@ -2085,10 +1894,6 @@
       },
       {
         "id": 8416,
-        "reference": "Tu sais à qui tu viens de casser la figure ? À un lieutenant de la Marine !!",
-        "raw": "Tu sais à qui tu viens de casser la figure ? à un lieutenant de la marine !!",
-        "post": "Tu sais à qui tu viens de casser la figure ? À un lieutenant de la marine !!",
-        "text": "Tu sais à qui tu viens de casser la figure ? À un lieutenant de la marine !!",
         "confidence": 0.9873307033589012,
         "errors": 1,
         "content_errors": 0,
@@ -2096,10 +1901,6 @@
       },
       {
         "id": 1128,
-        "reference": "\"L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois.\"",
-        "raw": "\"L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois.\"",
-        "post": "\"L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois. \"",
-        "text": "L'abruti de tout à l'heure m'a promis qu'il me libérerait au bout d'un mois.",
         "confidence": 0.9653347455538236,
         "errors": 2,
         "content_errors": 2,
@@ -2107,10 +1908,6 @@
       },
       {
         "id": 5053,
-        "reference": "Si on m'avait dit que son majordome était en réalité l'implacable Capitaine Kuro !!",
-        "raw": "Si on m'avait dit que son majordome était en réalité l'implacable capitaine Kuro !!",
-        "post": "Si on m'avait dit que son majordome était en réalité l'implacable capitaine Kuro !!",
-        "text": "Si on m'avait dit que son majordome était en réalité l'implacable capitaine Kuro !!",
         "confidence": 0.9873073948435036,
         "errors": 1,
         "content_errors": 0,
@@ -2118,10 +1915,6 @@
       },
       {
         "id": 1542,
-        "reference": "Luffy, Zoro, faites vite !!",
-        "raw": "Luffy, Zoro, Faites vite !!",
-        "post": "Luffy, Zoro, Faites vite !!",
-        "text": "Luffy, Zoro, Faites vite !!",
         "confidence": 0.9516088719721194,
         "errors": 1,
         "content_errors": 0,
@@ -2129,10 +1922,6 @@
       },
       {
         "id": 2971,
-        "reference": "\"Homme... ique\", c'est tout ce que j'ai pu saisir.",
-        "raw": "\"Homme... ique\", c'est tout ce que j'ai pu saisir.",
-        "post": "\"Homme... Ique\", c'est tout ce que j'ai pu saisir.",
-        "text": "Homme... Ique, c'est tout ce que j'ai pu saisir.",
         "confidence": 0.9683897292613983,
         "errors": 3,
         "content_errors": 2,
@@ -2140,10 +1929,6 @@
       },
       {
         "id": 2477,
-        "reference": "Ha, ha, ha , ha !!",
-        "raw": "Ha, ha, ha, ha !!",
-        "post": "Ha, ha, ha, ha !!",
-        "text": "Ha, ha, ha, ha !!",
         "confidence": 0.9773250783191008,
         "errors": 1,
         "content_errors": 0,
@@ -2151,10 +1936,6 @@
       },
       {
         "id": 1968,
-        "reference": "La carte de Grand Line !!",
-        "raw": "La carte de grand line !!",
-        "post": "La carte de grand Line !!",
-        "text": "La carte de grand Line !!",
         "confidence": 0.9939422583580018,
         "errors": 1,
         "content_errors": 0,
@@ -2162,10 +1943,6 @@
       },
       {
         "id": 5750,
-        "reference": "!!",
-        "raw": "!",
-        "post": "!",
-        "text": "!",
         "confidence": 0.9999983310699463,
         "errors": 1,
         "content_errors": 1,
@@ -2173,10 +1950,6 @@
       },
       {
         "id": 6332,
-        "reference": "Qu... quoi ?!",
-        "raw": "Qu... quoi ?!",
-        "post": "Qu... Quoi ?!",
-        "text": "Qu... Quoi ?!",
         "confidence": 0.9660634215061481,
         "errors": 1,
         "content_errors": 0,
@@ -2184,10 +1957,6 @@
       },
       {
         "id": 5495,
-        "reference": "C'est un cadeau pour vous de la part de la patronne.",
-        "raw": "Pour vous de la part de la patronne.",
-        "post": "Pour vous de la part de la patronne.",
-        "text": "Pour vous de la part de la patronne.",
         "confidence": 0.9797094547086291,
         "errors": 17,
         "content_errors": 16,
@@ -2195,10 +1964,6 @@
       },
       {
         "id": 3740,
-        "reference": "Je... je n'arrive plus à nager...",
-        "raw": "Je... Je n'arrive plus à nager...",
-        "post": "Je... Je n'arrive plus à nager...",
-        "text": "Je... Je n'arrive plus à nager...",
         "confidence": 0.9763880245613329,
         "errors": 1,
         "content_errors": 0,
@@ -2206,10 +1971,6 @@
       },
       {
         "id": 3647,
-        "reference": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-        "raw": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-        "post": "Vous n'avez toujours pas compris ce que signifie \"être pirate\" !",
-        "text": "Vous n'avez toujours pas compris ce que signifie être pirate !",
         "confidence": 0.9765204065479338,
         "errors": 2,
         "content_errors": 2,
@@ -2217,10 +1978,6 @@
       },
       {
         "id": 5361,
-        "reference": "Écarte-toi tout de suite de mademoiselle Kaya !!",
-        "raw": "Écartetoi tout de suite de mademoiselle Kaya !!",
-        "post": "Écartetoi tout de suite de mademoiselle Kaya !!",
-        "text": "Écartetoi tout de suite de mademoiselle Kaya !!",
         "confidence": 0.9688380563512762,
         "errors": 1,
         "content_errors": 1,
@@ -2228,10 +1985,6 @@
       },
       {
         "id": 8175,
-        "reference": "Gum Gum...",
-        "raw": "Gum gum...",
-        "post": "Gum gum...",
-        "text": "Gum gum...",
         "confidence": 0.9627297878265381,
         "errors": 1,
         "content_errors": 0,
@@ -2239,10 +1992,6 @@
       },
       {
         "id": 2118,
-        "reference": "Il s'agit de la carte de Grand Line, je viens juste de la voler !",
-        "raw": "Il s'agit de la carte de grand line, je viens juste de la voler !",
-        "post": "Il s'agit de la carte de grand Line, je viens juste de la voler !",
-        "text": "Il s'agit de la carte de grand Line, je viens juste de la voler !",
         "confidence": 0.9888791441917419,
         "errors": 1,
         "content_errors": 0,
@@ -2250,10 +1999,6 @@
       },
       {
         "id": 2617,
-        "reference": "Comment en est-on arrivés là ?!",
-        "raw": "Comment en est-on arri-ves là ?",
-        "post": "Comment en est-on arri-ves là ?",
-        "text": "Comment en est-on arri-ves là ?",
         "confidence": 0.9497234725183056,
         "errors": 3,
         "content_errors": 3,
@@ -2263,9 +2008,6 @@
     "remaining_test_errors": [
       {
         "id": 3931,
-        "reference": "Ils sont très remontés ! Si par mégarde nous leur disons que nous sommes des pirates ou des voleurs, ils nous tueront !",
-        "production": "Ils sont très remontés ! Si par mégarde nous leur disons que nous sommes des pirates ou des voleurs,",
-        "candidate": "Ils sont très remontés ! Si par mégarde nous leur disons que nous sommes des pirates ou des voleurs,",
         "confidence": 0.9827679216861724,
         "errors": 19,
         "content_errors": 18,
@@ -2273,9 +2015,6 @@
       },
       {
         "id": 5495,
-        "reference": "C'est un cadeau pour vous de la part de la patronne.",
-        "production": "Part de la patronne.",
-        "candidate": "Pour vous de la part de la patronne.",
         "confidence": 0.9797094547086291,
         "errors": 17,
         "content_errors": 16,
@@ -2283,9 +2022,6 @@
       },
       {
         "id": 3034,
-        "reference": "Mon trésor à moi, c'est cette ville et ses habitants !!",
-        "production": "Mon c'est cette ville et ses habitants !!",
-        "candidate": "Mon c'est cette ville et ses habitants !!",
         "confidence": 0.992502295389408,
         "errors": 14,
         "content_errors": 14,
@@ -2293,9 +2029,6 @@
       },
       {
         "id": 714,
-        "reference": "Hé... Hé, hé...",
-        "production": "Hé... Hé, hé. . Hé, hé...",
-        "candidate": "Hé... Hé, hé. . Hé, hé...",
         "confidence": 0.9326290041208267,
         "errors": 10,
         "content_errors": 9,
@@ -2303,9 +2036,6 @@
       },
       {
         "id": 4619,
-        "reference": "Si, au contraire, il est plein de bons sentiments !",
-        "production": "Contraire, il est plein de bons sentiments !",
-        "candidate": "Contraire, il est plein de bons sentiments !",
         "confidence": 0.9986415207386017,
         "errors": 8,
         "content_errors": 7,
@@ -2313,9 +2043,6 @@
       },
       {
         "id": 1121,
-        "reference": "Venez tous le voir, l'exécution sera publique !",
-        "production": "Tous le voir, l'exécution sera publique !",
-        "candidate": "Tous le voir, l'exécution sera publique !",
         "confidence": 0.9825418867715975,
         "errors": 7,
         "content_errors": 6,
@@ -2323,9 +2050,6 @@
       },
       {
         "id": 4201,
-        "reference": "J'étais prêt à tout pour dénicher un nouveau trésor !!",
-        "production": "J'étais prêt à tout pour dénicher un nouveau ouveau trésor !!",
-        "candidate": "J'étais prêt à tout pour dénicher un nouveau ouveau trésor !!",
         "confidence": 0.9781274433995857,
         "errors": 7,
         "content_errors": 7,
@@ -2333,9 +2057,6 @@
       },
       {
         "id": 2531,
-        "reference": "Schlof",
-        "production": "bBb",
-        "candidate": "i",
         "confidence": 0.6631134748458862,
         "errors": 6,
         "content_errors": 6,
@@ -2343,9 +2064,6 @@
       },
       {
         "id": 1337,
-        "reference": "Moi je deviendrai un soldat de la Marine juste et droit ! Tout comme Luffy souhaite devenir le Roi des Pirates !!",
-        "production": "Moi je deviendrai un soldat de la marine juste et droit tout comme Luffy souhaite devenir le roi des pirates !!",
-        "candidate": "Moi je deviendrai un soldat de la marine juste et droit tout comme Luffy souhaite devenir le roi des pirates !!",
         "confidence": 0.9806178652488433,
         "errors": 6,
         "content_errors": 1,
@@ -2353,9 +2071,6 @@
       },
       {
         "id": 765,
-        "reference": "Aaah !!",
-        "production": "aah !!",
-        "candidate": "Ha",
         "confidence": 0.8099439740180969,
         "errors": 6,
         "content_errors": 5,
@@ -2363,9 +2078,6 @@
       },
       {
         "id": 6676,
-        "reference": "Kling",
-        "production": "",
-        "candidate": "",
         "confidence": 0,
         "errors": 5,
         "content_errors": 5,
@@ -2373,9 +2085,6 @@
       },
       {
         "id": 5499,
-        "reference": "Kwiit",
-        "production": "f",
-        "candidate": "Aa",
         "confidence": 0.34685152272383374,
         "errors": 5,
         "content_errors": 5,
@@ -2383,9 +2092,6 @@
       },
       {
         "id": 8157,
-        "reference": "Criii",
-        "production": "igp",
-        "candidate": "a",
         "confidence": 0.6366504430770874,
         "errors": 5,
         "content_errors": 5,
@@ -2393,9 +2099,6 @@
       },
       {
         "id": 8158,
-        "reference": "Criii",
-        "production": "Pri",
-        "candidate": "",
         "confidence": 0,
         "errors": 5,
         "content_errors": 5,
@@ -2403,9 +2106,6 @@
       },
       {
         "id": 7258,
-        "reference": "Hé, hé !",
-        "production": "Hé, ! HHé,",
-        "candidate": "Hé ! Hé,",
         "confidence": 0.9309377755437579,
         "errors": 5,
         "content_errors": 2,
@@ -2413,9 +2113,6 @@
       },
       {
         "id": 2619,
-        "reference": "Défaite des deux adversaires. (À cause du manque de sens commun de kaguya !) ",
-        "production": "Défaite desdeux adver- saires. (À cause du manque de sens commun de Kaguya !",
-        "candidate": "Défaite desdeux adver- saires. (À cause du manque de sens commun de Kaguya !",
         "confidence": 0.9695487461592022,
         "errors": 5,
         "content_errors": 4,
@@ -2423,9 +2120,6 @@
       },
       {
         "id": 5755,
-        "reference": "Kwiit",
-        "production": "R",
-        "candidate": "Ka",
         "confidence": 0.7991356551647186,
         "errors": 4,
         "content_errors": 4,
@@ -2433,9 +2127,6 @@
       },
       {
         "id": 3732,
-        "reference": "Aaahhhh !!",
-        "production": "Aaahhhh !!",
-        "candidate": "Aaahhh",
         "confidence": 0.8029103790010724,
         "errors": 4,
         "content_errors": 3,
@@ -2443,9 +2134,6 @@
       },
       {
         "id": 6201,
-        "reference": "C'est le moment ou jamais ! Je dois en profiter pour réveiller Luffy !",
-        "production": "C'est le moment ou jamais ! Je dois enprofiter. Pour réveiller",
-        "candidate": "C'est le moment ou Jamais ! Je dois enprofiter Pour réveillerLuffy !",
         "confidence": 0.9184828903248061,
         "errors": 4,
         "content_errors": 2,
@@ -2453,9 +2141,6 @@
       },
       {
         "id": 2711,
-        "reference": "Grooaaar !!",
-        "production": "Groohhhpi",
-        "candidate": "Grooaar",
         "confidence": 0.9190874014581952,
         "errors": 4,
         "content_errors": 3,
@@ -2463,9 +2148,6 @@
       },
       {
         "id": 3643,
-        "reference": "Comment ça je n'ai pas complètement tort ?! C'est l'essence de la piraterie !!",
-        "production": "Comment ça je n'ai pas complètement tort ? Il c'est l'essence de la piraterie !!",
-        "candidate": "Comment ça je n'ai pas complètement tort ? Il c'est l'essence de la piraterie !!",
         "confidence": 0.988572189441094,
         "errors": 4,
         "content_errors": 3,
@@ -2473,9 +2155,6 @@
       },
       {
         "id": 1265,
-        "reference": "Espèce de traître !!",
-        "production": "Espèce de traître !",
-        "candidate": "Espèce de de traître !",
         "confidence": 0.9975954294204712,
         "errors": 4,
         "content_errors": 4,
@@ -2483,9 +2162,6 @@
       },
       {
         "id": 786,
-        "reference": "\"C'est moi et moi seul qui ai décidé de devenir Roi des Pirates.\"",
-        "production": "C'est moi et moi seul qui ai décidé de devenir roi des pirates.",
-        "candidate": "C'est moi et moi seul qui ai décidé de devenir roi des pirates.",
         "confidence": 0.9797372992222125,
         "errors": 4,
         "content_errors": 2,
@@ -2493,9 +2169,6 @@
       },
       {
         "id": 2971,
-        "reference": "\"Homme... ique\", c'est tout ce que j'ai pu saisir.",
-        "production": "Homme... Ique, c'est tout ce que j'ai pu saisir.",
-        "candidate": "Homme... Ique, c'est tout ce que j'ai pu saisir.",
         "confidence": 0.9683897292613983,
         "errors": 3,
         "content_errors": 2,
@@ -2503,9 +2176,6 @@
       },
       {
         "id": 2617,
-        "reference": "Comment en est-on arrivés là ?!",
-        "production": "Comment en est-on arrives là ?",
-        "candidate": "Comment en est-on arri-ves là ?",
         "confidence": 0.9497234725183056,
         "errors": 3,
         "content_errors": 3,
@@ -2513,9 +2183,6 @@
       },
       {
         "id": 8174,
-        "reference": "Frrch",
-        "production": "Rrr",
-        "candidate": "Fiah",
         "confidence": 0.5837925374507904,
         "errors": 3,
         "content_errors": 3,
@@ -2523,9 +2190,6 @@
       },
       {
         "id": 4397,
-        "reference": "Le fier équipage reprit la mer en direction de Grand Lire.",
-        "production": "le fier équipage reprit la mer er direction de Grand Line.",
-        "candidate": "le fier équipage reprit la mer er direction de Grand Line.",
         "confidence": 0.9534388102334121,
         "errors": 3,
         "content_errors": 2,
@@ -2533,9 +2197,6 @@
       },
       {
         "id": 3661,
-        "reference": "Sap...",
-        "production": "Sap",
-        "candidate": "Saph,",
         "confidence": 0.7925806760787963,
         "errors": 3,
         "content_errors": 3,
@@ -2543,9 +2204,6 @@
       },
       {
         "id": 287,
-        "reference": "MEUH",
-        "production": "MeMh",
-        "candidate": "Meuh",
         "confidence": 0.9616449177265167,
         "errors": 3,
         "content_errors": 0,
@@ -2553,9 +2211,6 @@
       },
       {
         "id": 5868,
-        "reference": "J'admetts que tu ne te défends pas trop mal...",
-        "production": "J'aomets que tu ne te défenos pas trop mal...",
-        "candidate": "J'aomets que tu ne te défenos pas trop mal...",
         "confidence": 0.976707312795851,
         "errors": 3,
         "content_errors": 3,
@@ -2563,9 +2218,6 @@
       },
       {
         "id": 2476,
-        "reference": "Tu as un sacré sens de l'humour, gamin ! Mais ça ne vous empêchera pas de mourir tous les trois !",
-        "production": "Tu as un sacré sens de l'humour gamin ! Mais ça ne vous empèchera pas de mourir tous les trois !!",
-        "candidate": "Tu as un sacré sens de l'humour gamin ! Mais ça ne vous empèchera pas de mourir tous les trois !!",
         "confidence": 0.9791003570114214,
         "errors": 3,
         "content_errors": 3,
@@ -2573,9 +2225,6 @@
       },
       {
         "id": 2304,
-        "reference": "Gloup",
-        "production": "l",
-        "candidate": "Gooy",
         "confidence": 0.802759200334549,
         "errors": 3,
         "content_errors": 3,
@@ -2583,9 +2232,6 @@
       },
       {
         "id": 6850,
-        "reference": "Fwom",
-        "production": "brr",
-        "candidate": "aoo",
         "confidence": 0.5504968961079916,
         "errors": 3,
         "content_errors": 3,
@@ -2593,9 +2239,6 @@
       },
       {
         "id": 436,
-        "reference": "L'attaaaque !!",
-        "production": "à l'attaaa",
-        "candidate": "À l'attaaaque !!",
         "confidence": 0.9806355200707912,
         "errors": 3,
         "content_errors": 2,
@@ -2603,9 +2246,6 @@
       },
       {
         "id": 6170,
-        "reference": "Comment peut-il continuer de dormir dans un moment pareil ?!",
-        "production": "Commentpeut-ilcontinuer de dormir dans un momentpareil ?!",
-        "candidate": "Commentpeut-ilcontinuer de dormir dans un momentpareil ?!",
         "confidence": 0.9872511478892544,
         "errors": 3,
         "content_errors": 3,
@@ -2613,9 +2253,6 @@
       },
       {
         "id": 6690,
-        "reference": "Tu vas me lâcher oui, triple idiot !!",
-        "production": "Tu vas me triple ioiot !!",
-        "candidate": "Tu vas me lâcher Oui, triple toiot !!",
         "confidence": 0.9732894994117118,
         "errors": 3,
         "content_errors": 2,
@@ -2623,9 +2260,6 @@
       },
       {
         "id": 610,
-        "reference": "Je... je vais tout reprendre depuis le début !! Mais... je vous en prie...",
-        "production": "Je... Je vais tout reprendre depuis le début !! Mais. . Je vous en prie...",
-        "candidate": "Je... Je vais tout reprendre depuis le début !! Mais. . Je vous en prie...",
         "confidence": 0.9705726716616382,
         "errors": 3,
         "content_errors": 1,
@@ -2633,9 +2267,6 @@
       },
       {
         "id": 2546,
-        "reference": "Aïe !",
-        "production": "ïe",
-        "candidate": "Aie",
         "confidence": 0.9889721274375916,
         "errors": 3,
         "content_errors": 2,
@@ -2643,9 +2274,6 @@
       },
       {
         "id": 5097,
-        "reference": "Ploc",
-        "production": "Zlil",
-        "candidate": "uo",
         "confidence": 0.7898459434509277,
         "errors": 3,
         "content_errors": 3,
@@ -2653,9 +2281,6 @@
       },
       {
         "id": 6662,
-        "reference": "Lorsque je dirai \"Jango\" tu nous laisseras passer.",
-        "production": "Lorsque je dirai ango tu nous laisseras passer.",
-        "candidate": "Lorsque je dirai ango tu nous laisseras passer.",
         "confidence": 0.9815201807995232,
         "errors": 3,
         "content_errors": 3,
@@ -2665,9 +2290,6 @@
     "validation_line_recovery": [
       {
         "id": 2606,
-        "reference": "Il est fou ce chien ! Tu vas me lâcher !!",
-        "baseline": "Fou ce chien ! Tu vas me lâcher !!",
-        "threshold_010": "Il est fou ce chien ! Tu vas me lâcher !!",
         "lines_before": 4,
         "lines_after": 5,
         "errors_before": 8,
@@ -2675,9 +2297,6 @@
       },
       {
         "id": 4427,
-        "reference": "Ils vont tous nous tuer !! Les pirates sont là !!",
-        "baseline": "Tous nous tuer !! Les pirates sont là !!",
-        "threshold_010": "Ils vont tous nous tuer !! Les pirates sont là !!",
         "lines_before": 4,
         "lines_after": 5,
         "errors_before": 10,
@@ -2685,9 +2304,6 @@
       },
       {
         "id": 4347,
-        "reference": "Cette idée me trottait...",
-        "baseline": "Idée me trottait...",
-        "threshold_010": "Cette idée me trottait...",
         "lines_before": 2,
         "lines_after": 3,
         "errors_before": 7,
@@ -2695,9 +2311,6 @@
       },
       {
         "id": 5568,
-        "reference": "Quoi ?! Tu te serais trompé de plage !!",
-        "baseline": "Te serais trompé de plage !!",
-        "threshold_010": "Quoi ?! Tu te serais trompé de plage !!",
         "lines_before": 3,
         "lines_after": 4,
         "errors_before": 11,
@@ -2705,9 +2318,6 @@
       },
       {
         "id": 5556,
-        "reference": "Capitaine, il y a deux petits bateaux accostés là-bas !",
-        "baseline": "A deux petits bateaux accostés là-bas !",
-        "threshold_010": "Capitaine, il y a deux petits bateaux accostés là-bas !",
         "lines_before": 4,
         "lines_after": 5,
         "errors_before": 17,
@@ -2715,9 +2325,6 @@
       },
       {
         "id": 8148,
-        "reference": "D'ôter cette mouche de votre assiette pour pouvoir finir votre soupe !",
-        "baseline": "D'ôter cette mouche de votre assiette pour pouvoir finir votre soupe !",
-        "threshold_010": "D'ôter cette mouche de votre assiette pour pouvoir finir votre soupe !",
         "lines_before": 6,
         "lines_after": 7,
         "errors_before": 0,
@@ -2725,9 +2332,6 @@
       },
       {
         "id": 3562,
-        "reference": "Spof",
-        "baseline": "Spof",
-        "threshold_010": "Spof",
         "lines_before": 0,
         "lines_after": 1,
         "errors_before": 0,
@@ -2735,9 +2339,6 @@
       },
       {
         "id": 4195,
-        "reference": "Il est tout aussi inutile d'essayer de le briser, je n'y survivrai pas !!",
-        "baseline": "Il est tout d'essayer de le briser, je n'y survivrai pas !!",
-        "threshold_010": "Il est tout aussi inutile d'essayer de le briser, je n'y survivrai pas !!",
         "lines_before": 6,
         "lines_after": 7,
         "errors_before": 14,
@@ -2745,9 +2346,6 @@
       },
       {
         "id": 3334,
-        "reference": "Ça t'amuse tant de triturer ma blessure ?!",
-        "baseline": "Ça t'amuse tant de blessure ?!",
-        "threshold_010": "Ça t'amuse tant de triturer ma blessure ?!",
         "lines_before": 3,
         "lines_after": 4,
         "errors_before": 12,
@@ -2755,9 +2353,6 @@
       },
       {
         "id": 7236,
-        "reference": "Je n'en ai peut-être pas l'air mais je suis un homme de parole.",
-        "baseline": "Je n'en ai peut-être pas l'air mais je suis un homme de parole.",
-        "threshold_010": "Je n'en ai peut-être pas l'air mais je suis un homme de parole.",
         "lines_before": 6,
         "lines_after": 7,
         "errors_before": 0,
@@ -2765,9 +2360,6 @@
       },
       {
         "id": 4254,
-        "reference": "C'est un attachement profond à une certaine chose.",
-        "baseline": "C'est un attachement profond à chose.",
-        "threshold_010": "C'est un attachement profond à une certaine chose.",
         "lines_before": 4,
         "lines_after": 5,
         "errors_before": 13,
@@ -2775,9 +2367,6 @@
       },
       {
         "id": 2779,
-        "reference": "\"Quiconque tombe amoureux en premier perd\" est une règle absolue ! ",
-        "baseline": "Quiconque est une règle absolue.",
-        "threshold_010": "Quiconque tombe amoureux en premier perd est une règle absolue",
         "lines_before": 3,
         "lines_after": 5,
         "errors_before": 35,
@@ -2785,9 +2374,6 @@
       },
       {
         "id": 6171,
-        "reference": "Cette petite peste a le don de m'énerver ! Elle va voir de quel bois je me chauffe...",
-        "baseline": "Cette petite peste a le don de m'énerver ! Elle va voir je me chauffe...",
-        "threshold_010": "Cette petite peste a le don de m'énerver ! Elle va voir de quel bois je me chauffe...",
         "lines_before": 6,
         "lines_after": 7,
         "errors_before": 13,
@@ -2795,9 +2381,6 @@
       },
       {
         "id": 3828,
-        "reference": "Gyahhhh !!",
-        "baseline": "Gyahh !!",
-        "threshold_010": "GYahhhh !!",
         "lines_before": 6,
         "lines_after": 8,
         "errors_before": 2,
@@ -2805,9 +2388,6 @@
       },
       {
         "id": 4099,
-        "reference": "Je te répète que tu ne trouveras personne à part des bêtes féroces et des monstres !",
-        "baseline": "Je te répète que tu ne trouveras personne à part des bêtes féroces et des monstres !",
-        "threshold_010": "Je te répète que tu ne trouveras personne à part des bêtes féroces et des monstres !",
         "lines_before": 10,
         "lines_after": 11,
         "errors_before": 0,
@@ -2815,9 +2395,6 @@
       },
       {
         "id": 5562,
-        "reference": "Vous n'entendez pas...",
-        "baseline": "Vous Pas...",
-        "threshold_010": "Vous n'entendez pas...",
         "lines_before": 2,
         "lines_after": 3,
         "errors_before": 12,
@@ -2827,31 +2404,24 @@
     "native_empty_candidate": [
       {
         "id": 6676,
-        "reference": "Kling",
         "lines": 1
       },
       {
         "id": 8158,
-        "reference": "Criii",
         "lines": 1
       },
       {
         "id": 6775,
-        "reference": "?!!",
         "lines": 1
       }
     ],
     "native_candidate_max_width": [
       {
         "id": 284,
-        "reference": "Celui qui le mange voit son corps devenir élastique, comme du caoutchouc ! Mais en contrepartie il devient incapable de nager, et cela pour toute sa vie !!",
-        "text": "Celui qui le mange voit son corps devenir élastique, comme du caoutchouc ! Mais en contrepartie il devient incapable de nager, et cela pour toute sa vie !!",
         "errors": 0
       },
       {
         "id": 4086,
-        "reference": "Ce serait encore mieux si on y trouvait de quoi faire des provisions. Nami n'a pas entièrement tort lorsqu'elle nous reproche de ne pas suffisamment penser au lendemain.",
-        "text": "Ce serait encore mieux si on y trouvait de quoi faire des provisions. Nami n'a pas entièrement tort lorsqu'elle nous reproche de ne pas suffisamment penser au lendemain.",
         "errors": 0
       }
     ],

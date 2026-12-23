@@ -1,0 +1,7 @@
+# Allow-list: pages, crops, runs, weights and .env files never reach the build context.
+**
+!docker_scripts/common_training/*.py
+!docker_scripts/common_training/*.json
+!docker_scripts/finetune_paddleocr_line_rec/*.py
+!docker_scripts/finetune_paddleocr_line_rec/requirements.txt
+!docker_scripts/finetune_paddleocr_line_rec/constraints.txt

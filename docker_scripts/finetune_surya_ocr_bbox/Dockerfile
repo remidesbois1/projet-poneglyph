@@ -42,8 +42,8 @@ WORKDIR /app
 
 RUN python -m pip install --no-cache-dir --upgrade pip "setuptools<82" wheel
 
-COPY docker_scripts/finetune_surya_ocr_bbox/requirements.txt .
-RUN python -m pip install --no-cache-dir -r requirements.txt
+COPY docker_scripts/finetune_surya_ocr_bbox/requirements.txt docker_scripts/finetune_surya_ocr_bbox/constraints.txt ./
+RUN python -m pip install --no-cache-dir -r requirements.txt -c constraints.txt
 # Use the existing, version-checked build helper, with SM120 instead of SM86.
 COPY docker_scripts/finetune_surya_bubble_ocr/patch_causal_conv1d_arch.py /tmp/patch_causal_conv1d_arch.py
 RUN mkdir -p /tmp/causal-conv1d-src \
@@ -65,6 +65,8 @@ RUN python -c "import importlib.util, causal_conv1d; assert importlib.util.find_
 COPY docker_scripts/common_training /app/common_training
 COPY packages/shared/src/llm-prompts.json /app/packages/shared/src/llm-prompts.json
 RUN python -c "from common_training.prompts import get_prompt; p=get_prompt('ocr_page_bbox_training_lines'); assert '[x1,y1,x2,y2]' in p; print('Shared Surya bbox training prompt registry OK')"
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
 COPY docker_scripts/finetune_surya_ocr_bbox /app/finetune_surya_ocr_bbox
 WORKDIR /app/finetune_surya_ocr_bbox
 

@@ -20,7 +20,7 @@ def main():
     assert bbox.MODEL_ID == MODEL_ID
     assert "logits_to_keep" in inspect.signature(LightOnOcrForConditionalGeneration.forward).parameters
 
-    processor = LightOnOcrProcessor.from_pretrained(MODEL_ID)
+    processor = LightOnOcrProcessor.from_pretrained(MODEL_ID, revision=bbox.pinned_revision(MODEL_ID))
     processor.image_processor.default_to_square = False
     processor.image_processor.size = {"longest_edge": EDGE}
     processor.tokenizer.padding_side = "left"

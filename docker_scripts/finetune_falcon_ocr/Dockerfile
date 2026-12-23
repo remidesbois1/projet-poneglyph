@@ -22,10 +22,14 @@ WORKDIR /app
 # The base includes PyTorch's developer CLI spin, whose Click constraint
 # conflicts with the Hub CLI. It is not a runtime/training dependency.
 RUN /usr/bin/python3 -m pip uninstall --break-system-packages -y spin
-COPY requirements.txt .
+COPY docker_scripts/finetune_falcon_ocr/requirements.txt .
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip check \
     && python -c "import torch; from torch.nn.attention.flex_attention import AuxRequest; assert torch.__version__.startswith('2.11.'); assert 'sm_120' in torch.cuda.get_arch_list() or not torch.cuda.is_available()"
-COPY *.py *.ps1 *.bat Dockerfile .dockerignore README.md THIRD_PARTY_NOTICES.md ./
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
+COPY docker_scripts/common_training /app/common_training
+COPY docker_scripts/finetune_falcon_ocr /app/finetune_falcon_ocr
+WORKDIR /app/finetune_falcon_ocr
 RUN python -m unittest discover -s . -p "test_*.py" -v
 ENTRYPOINT ["python", "run_pipeline.py"]

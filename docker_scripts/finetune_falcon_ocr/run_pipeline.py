@@ -11,7 +11,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from config import Config, same_training_identity
-from data import export_dataset, write_json
+from data import export_dataset, write_json  # noqa: I001 -- also makes common_training importable
+from common_training.env import without_provider_keys
+from common_training.publish_guard import publish_folder, write_public_report
 from dotenv import load_dotenv
 from filelock import FileLock
 from report import create_artifacts, model_card
@@ -20,6 +22,8 @@ from rich.panel import Panel
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 console = Console()
+RELEASE_PLOTS = tuple(f"analysis/{name}.png" for name in ("training_curves", "test_comparison", "error_distribution"))
+RELEASE_FILES = ("*.json", "*.py", "*.txt", "evaluated/*", "training_code/*", "training_code/common_training/*")
 
 
 def release_hashes(directory):
@@ -44,11 +48,9 @@ def publish(config):
     api = HfApi(token=os.environ["HF_TOKEN"])
     api.create_repo(config.repo_id, repo_type="model", exist_ok=True)
     # A single commit prevents a new README from advertising incomplete weights.
-    result = api.upload_folder(
-        repo_id=config.repo_id,
-        repo_type="model",
-        folder_path=str(release),
-        commit_message="Falcon-OCR Poneglyph: trained weights and reproducible OCR analysis",
+    result = publish_folder(
+        api, release, config.repo_id, "Falcon-OCR Poneglyph: trained weights and OCR metrics",
+        extra=RELEASE_FILES, plots=RELEASE_PLOTS,
     )
     write_json(
         config.output / "upload_result.json",
@@ -148,26 +150,33 @@ def main():
             return
         from train import run_training
 
-        result = run_training(c, splits, fingerprint, smoke_only=args.smoke)
+        with without_provider_keys():
+            result = run_training(c, splits, fingerprint, smoke_only=args.smoke)
         if args.smoke:
             return
         release, summary, test, baseline, history = result
-        create_artifacts(release, history, baseline, test, splits["test"])
+        create_artifacts(release, c.output / "private_analysis", history, baseline, test, splits["test"])
         write_json(release / "run_config.json", asdict(c))
-        write_json(release / "dataset_report.json", dataset_report)
+        # Counts only: the page and bubble lists stay with the private dataset.
+        write_json(
+            release / "dataset_report.json",
+            {key: value for key, value in dataset_report.items() if key not in {"pages", "excluded"}},
+        )
         shutil.copy2(c.output / "calibration.json", release / "calibration.json")
-        shutil.copy2(c.output / "smoke_report.json", release / "smoke_report.json")
         shutil.copy2(
             c.output / "selection_history.json", release / "selection_history.json"
         )
         for name in (
+            "smoke_report.json",
             "quality_gate.json",
+            "benchmark_test.json",
+            "benchmark_base_test.json",
             "benchmark_base_validation.json",
             "benchmark_validation.json",
             "refit_history.json",
         ):
             if (c.output / name).exists():
-                shutil.copy2(c.output / name, release / name)
+                write_public_report(c.output / name, release / name)
         # Include only an explicit source allowlist; never .env, caches, raw pages,
         # optimizer states or source storage URLs in the public artifact folder.
         code_dir = release / "training_code"
@@ -178,13 +187,17 @@ def main():
             "*.bat",
             "requirements.txt",
             "Dockerfile",
-            ".dockerignore",
+            "Dockerfile.dockerignore",
             "README.md",
             "THIRD_PARTY_NOTICES.md",
         ):
             for path in SCRIPT_DIR.glob(pattern):
                 shutil.copy2(path, code_dir / path.name)
-        for name in ("inference.py", "model.py", "config.py", "data.py"):
+        common_dir = code_dir / "common_training"
+        common_dir.mkdir(exist_ok=True)
+        for path in (SCRIPT_DIR.parent / "common_training").glob("*.py"):
+            shutil.copy2(path, common_dir / path.name)
+        for name in ("inference.py", "model.py", "config.py"):
             shutil.copy2(SCRIPT_DIR / name, release / name)
         environment = subprocess.check_output(
             [sys.executable, "-m", "pip", "freeze"], text=True

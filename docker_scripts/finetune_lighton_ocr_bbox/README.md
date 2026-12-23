@@ -93,5 +93,17 @@ docker run --rm --gpus all lighton-ocr-bbox-finetune:latest `
 - `LIGHTON_BBOX_TORCH_COMPILE=1` uniquement pour tester : les formes multimodales
   dynamiques peuvent rendre Inductor moins rapide que l'eager sur ce modèle.
 
+Les pages sont réparties par **tomes entiers** selon `common_training/split_manifest.json`.
+Les tomes aveugles ne sont jamais exportés. `PONEGLYPH_HISTORICAL_SPLIT=<modèle>` conserve
+le découpage du modèle publié indiqué quand on repart de lui, et `PONEGLYPH_HUMAN_ONLY=1`
+n'exporte que les transcriptions relues par un humain.
+Voir [`documentation/ml_evaluation.md`](../../documentation/ml_evaluation.md).
+Un export déjà gelé garde ses affectations (`split_manifest.json` du dataset), et deux
+images identiques restent dans le même split.
+
+La publication envoie les poids, le tokenizer et `benchmark_lighton_bbox.json` sans texte.
+Les prédictions restent dans `outputs_lighton_bbox/private_benchmarks/`. La fiche du dépôt
+Hugging Face est `MODEL_CARD.md`.
+
 Un échec d'upload Hugging Face **n'invalide pas** un entraînement et un benchmark
 déjà terminés, sauf si `LIGHTON_BBOX_REQUIRE_UPLOAD=1` est explicitement activé.

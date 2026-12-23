@@ -17,6 +17,10 @@ os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent.parent
 os.chdir(SCRIPT_DIR)
+sys.path.insert(0, str(SCRIPT_DIR.parent))
+from common_training.env import step_environment  # noqa: E402
+from common_training.publish_guard import publish_folder  # noqa: E402
+
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -57,7 +61,7 @@ def run_step(label, script, *args):
     print(f"\n{label}", flush=True)
     result = subprocess.run(
         [sys.executable, "-u", script, *args],
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        env={**step_environment(script), "PYTHONUNBUFFERED": "1"},
     )
     if result.returncode:
         raise RuntimeError(f"{script} failed with exit code {result.returncode}")
@@ -156,11 +160,9 @@ def maybe_upload_to_hf():
         repo = hf_repo_id()
         api.create_repo(repo_id=repo, exist_ok=True, private=env_bool("HF_PRIVATE", False))
         print(f"Uploading final LightOn bbox model to {repo}...", flush=True)
-        api.upload_folder(
-            folder_path=str(final_model_dir()),
-            repo_id=repo,
-            repo_type="model",
-            commit_message="Upload LightOnOCR Poneglyph bbox fine-tuned model",
+        publish_folder(
+            api, final_model_dir(), repo, "Upload LightOnOCR Poneglyph bbox fine-tuned model",
+            extra=("benchmark_lighton_bbox.json",),
         )
         print("Hugging Face upload complete.", flush=True)
         return "complete", None

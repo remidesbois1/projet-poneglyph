@@ -1,5 +1,10 @@
 # Page-type classifier training
 
+The site uses **version 3**. On 15 test volumes it reaches **97.15 % accuracy** and a
+**macro F1 of 0.943**; `cover` is the weakest class (F1 0.835). The older 99.49 % figure
+below comes from volume 7 alone, which also selected the checkpoint: it is not a test
+score and must not be quoted.
+
 ## V3 — comparaison toutes séries sur pagetype_v2
 
 Depuis la racine, en PowerShell (Python 3.14, RTX 5090, prévoir environ
@@ -69,8 +74,8 @@ python docker_scripts/train_pagetype_classifier/train.py `
   --batch-size 64
 ```
 
-The held-out volume is never used for gradient updates. T07 is permanently
-reserved as an unseen validation set and must not be used by `train_final.py`.
+The held-out volume is never used for gradient updates, but it selects the checkpoint:
+it is a validation set. `train_final.py` must not train on it.
 
 ## Outputs
 
@@ -98,7 +103,7 @@ freezing a browser threshold.
 ## Final model after validation
 
 Once a held-out-volume run has selected an epoch count, train the deployment
-candidate on every labelled page except the held-out test tome. This deliberately
+candidate on every labelled page except the validation tome. This deliberately
 has no new validation claim: its evidence remains the referenced held-out run.
 
 ```powershell
@@ -107,7 +112,7 @@ python docker_scripts/train_pagetype_classifier/train_final.py `
   --epochs <best_epoch>
 ```
 
-## Dataset & Benchmark (One Piece Tomes 1 à 7)
+## Historical dataset and validation (One Piece volumes 1 to 7)
 
 - **Hugging Face Model:** [Remidesbois/poneglyph-mobilenetv3-page-classifier](https://huggingface.co/Remidesbois/poneglyph-mobilenetv3-page-classifier)
 
@@ -121,10 +126,12 @@ python docker_scripts/train_pagetype_classifier/train_final.py `
 | One Piece T04 | 196 | 165 | 21 | 9 | 1 |
 | One Piece T05 | 196 | 164 | 22 | 9 | 1 |
 | One Piece T06 | 193 | 158 | 25 | 9 | 1 |
-| **One Piece T07 (Held-out Test)** | **196** | **164** | **22** | **9** | **1** |
+| **One Piece T07 (validation)** | **196** | **164** | **22** | **9** | **1** |
 | **TOTAL** | **1 415** | **1 177** | **169** | **62** | **7** |
 
-### Held-out Test Metrics (Tome 7 - 196 pages)
+### Validation metrics (volume 7, 196 pages)
+
+This volume selected the checkpoint, so these values are optimistic.
 
 - **Accuracy:** **99.49%** (195 / 196)
 - **Macro F1:** **0.9845**

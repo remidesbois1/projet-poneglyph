@@ -8,7 +8,6 @@ import math
 import multiprocessing
 import os
 import random
-import re
 import sys
 import time
 from pathlib import Path
@@ -16,13 +15,11 @@ from pathlib import Path
 # Avoid tokenizer thread pools being inherited by DataLoader workers.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-import jiwer
 import numpy as np
 import torch
 import torch.nn.functional as F
 from datasets import load_dataset
 from dotenv import load_dotenv
-from Levenshtein import distance as levenshtein_distance
 from PIL import Image
 from transformers import (
     EarlyStoppingCallback,
@@ -34,14 +31,16 @@ from transformers import (
 from transformers.trainer_callback import PrinterCallback
 from transformers.trainer_utils import get_last_checkpoint
 
-from training_monitor import TrainingMonitorCallback, atomic_json
-
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
 sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
+from common_training.metrics import page_report, parse_bbox_lines
+from common_training.pins import pinned_revision
 from common_training.prompts import get_prompt
+from common_training.publish_guard import write_public_report
+from common_training.training_monitor import TrainingMonitorCallback, atomic_json
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
@@ -72,8 +71,6 @@ GEN_EVAL_MAX_SAMPLES = int(os.getenv("LIGHTON_BBOX_GEN_EVAL_MAX_SAMPLES", "16"))
 LOSS_EVAL_MAX_SAMPLES = int(os.getenv("LIGHTON_BBOX_LOSS_EVAL_MAX_SAMPLES", "64"))
 FINAL_TEST_MAX_SAMPLES = int(os.getenv("LIGHTON_BBOX_FINAL_TEST_MAX_SAMPLES", "0"))
 RANDOM_SEED = int(os.getenv("LIGHTON_BBOX_RANDOM_SEED", "42"))
-IOU_THRESHOLDS = (0.3, 0.5, 0.75, 0.9)
-BBOX_PATTERN = re.compile(r"(.+?)\s*\[(\d+),(\d+),(\d+),(\d+)\]")
 INITIAL_ENV_KEYS = frozenset(os.environ)
 
 
@@ -362,283 +359,6 @@ class LightOnBBoxCollator:
         return process_batch(examples, self.processor)
 
 
-def parse_bbox_output(text: str):
-    results = []
-    for line in str(text or "").strip().splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        match = BBOX_PATTERN.match(line)
-        if not match:
-            continue
-        bbox = [int(match.group(i)) for i in range(2, 6)]
-        if any(coord < 0 or coord > BBOX_NORM_SCALE for coord in bbox):
-            continue
-        if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
-            continue
-        results.append({"text": match.group(1).strip(), "bbox": bbox})
-    return results
-
-
-def normalize_prediction_text(text: str) -> str:
-    return re.sub(r"\s+", " ", str(text or "")).strip()
-
-
-def compute_iou(box_a, box_b):
-    x1 = max(box_a[0], box_b[0])
-    y1 = max(box_a[1], box_b[1])
-    x2 = min(box_a[2], box_b[2])
-    y2 = min(box_a[3], box_b[3])
-    inter_w = max(0, x2 - x1)
-    inter_h = max(0, y2 - y1)
-    inter_area = inter_w * inter_h
-    area_a = max(0, (box_a[2] - box_a[0]) * (box_a[3] - box_a[1]))
-    area_b = max(0, (box_b[2] - box_b[0]) * (box_b[3] - box_b[1]))
-    union_area = area_a + area_b - inter_area
-    if union_area <= 0:
-        return 0.0
-    return inter_area / union_area
-
-
-def compute_giou(box_a, box_b):
-    iou = compute_iou(box_a, box_b)
-    enc_x1 = min(box_a[0], box_b[0])
-    enc_y1 = min(box_a[1], box_b[1])
-    enc_x2 = max(box_a[2], box_b[2])
-    enc_y2 = max(box_a[3], box_b[3])
-    enc_area = max(0, (enc_x2 - enc_x1) * (enc_y2 - enc_y1))
-    if enc_area <= 0:
-        return iou
-    area_a = max(0, (box_a[2] - box_a[0]) * (box_a[3] - box_a[1]))
-    area_b = max(0, (box_b[2] - box_b[0]) * (box_b[3] - box_b[1]))
-    inter_w = max(0, min(box_a[2], box_b[2]) - max(box_a[0], box_b[0]))
-    inter_h = max(0, min(box_a[3], box_b[3]) - max(box_a[1], box_b[1]))
-    inter_area = inter_w * inter_h
-    return iou - (enc_area - area_a - area_b + inter_area) / enc_area
-
-
-def match_predictions_to_gt(pred_items, gt_items, iou_threshold=0.5):
-    if not pred_items or not gt_items:
-        return [], list(range(len(gt_items))), list(range(len(pred_items)))
-
-    iou_matrix = np.zeros((len(pred_items), len(gt_items)))
-    for i, pred in enumerate(pred_items):
-        for j, gt in enumerate(gt_items):
-            iou_matrix[i, j] = compute_iou(pred["bbox"], gt["bbox"])
-
-    matched_pairs = []
-    used_preds = set()
-    used_gts = set()
-    while True:
-        if iou_matrix.size == 0:
-            break
-        max_idx = np.unravel_index(np.argmax(iou_matrix), iou_matrix.shape)
-        max_iou = iou_matrix[max_idx]
-        if max_iou < iou_threshold:
-            break
-        pred_idx, gt_idx = max_idx
-        if pred_idx in used_preds or gt_idx in used_gts:
-            iou_matrix[pred_idx, gt_idx] = 0
-            continue
-        matched_pairs.append((pred_idx, gt_idx, float(max_iou)))
-        used_preds.add(pred_idx)
-        used_gts.add(gt_idx)
-        iou_matrix[pred_idx, :] = 0
-        iou_matrix[:, gt_idx] = 0
-
-    unmatched_gts = [idx for idx in range(len(gt_items)) if idx not in used_gts]
-    unmatched_preds = [idx for idx in range(len(pred_items)) if idx not in used_preds]
-    return matched_pairs, unmatched_gts, unmatched_preds
-
-
-def safe_wer(reference: str, prediction: str):
-    if not reference:
-        return 0.0 if not prediction else 1.0
-    try:
-        return jiwer.wer(reference, prediction)
-    except Exception:
-        return 1.0
-
-
-def compute_metrics_from_results(results):
-    metrics = {
-        "num_samples": len(results),
-        "total_gt_bubbles": 0,
-        "total_pred_bubbles": 0,
-    }
-    all_sample_cer = []
-    all_sample_wer = []
-    all_matched_iou = []
-    all_matched_giou = []
-    all_bbox_area_error = []
-    detection_rates = []
-    inference_times = []
-    exact_matches = 0
-    precision_by_threshold = {threshold: [] for threshold in IOU_THRESHOLDS}
-    recall_by_threshold = {threshold: [] for threshold in IOU_THRESHOLDS}
-    f1_by_threshold = {threshold: [] for threshold in IOU_THRESHOLDS}
-    per_sample = []
-
-    for result in results:
-        gt_items = result["gt_items"]
-        pred_items = result["pred_items"]
-        n_gt = len(gt_items)
-        n_pred = len(pred_items)
-        metrics["total_gt_bubbles"] += n_gt
-        metrics["total_pred_bubbles"] += n_pred
-        inference_times.append(result.get("inference_time", 0.0))
-
-        if n_gt == 0 and n_pred == 0:
-            success = not result.get("error")
-            exact_matches += int(success)
-            detection_rates.append(float(success))
-            all_sample_cer.append(0.0 if success else 1.0)
-            all_sample_wer.append(0.0 if success else 1.0)
-            for threshold in IOU_THRESHOLDS:
-                precision_by_threshold[threshold].append(float(success))
-                recall_by_threshold[threshold].append(float(success))
-                f1_by_threshold[threshold].append(float(success))
-            per_sample.append(
-                {
-                    "page_id": result.get("page_id"),
-                    "cer": 0.0 if success else 1.0,
-                    "wer": 0.0 if success else 1.0,
-                    "mean_iou": float(success),
-                    "num_gt": 0,
-                    "num_pred": 0,
-                    "detection_rate": float(success),
-                    "precision@0_5": float(success),
-                    "recall@0_5": float(success),
-                    "f1@0_5": float(success),
-                }
-            )
-            continue
-
-        detection_rate = 0.0
-        if n_gt == n_pred and normalize_prediction_text(result["pred_text"]) == normalize_prediction_text(result["gt_text"]):
-            exact_matches += 1
-
-        sample_cers = []
-        sample_wers = []
-        sample_ious = []
-        sample_pr = {}
-
-        for threshold in IOU_THRESHOLDS:
-            matched, unmatched_gt, unmatched_pred = match_predictions_to_gt(
-                pred_items, gt_items, iou_threshold=threshold
-            )
-            tp = len(matched)
-            fp = len(unmatched_pred)
-            fn = len(unmatched_gt)
-            precision = tp / max(tp + fp, 1)
-            recall = tp / max(tp + fn, 1)
-            f1 = 2 * precision * recall / max(precision + recall, 1e-12)
-            precision_by_threshold[threshold].append(precision)
-            recall_by_threshold[threshold].append(recall)
-            f1_by_threshold[threshold].append(f1)
-            sample_pr[threshold] = (precision, recall, f1)
-
-            if threshold == 0.5:
-                detection_rate = recall
-                for pred_idx, gt_idx, iou_value in matched:
-                    pred_text = normalize_prediction_text(pred_items[pred_idx]["text"])
-                    gt_text = normalize_prediction_text(gt_items[gt_idx]["text"])
-                    sample_cers.append(
-                        levenshtein_distance(pred_text, gt_text) / max(len(gt_text), 1)
-                    )
-                    sample_wers.append(safe_wer(gt_text, pred_text))
-                    sample_ious.append(iou_value)
-                    all_matched_iou.append(iou_value)
-                    all_matched_giou.append(
-                        compute_giou(pred_items[pred_idx]["bbox"], gt_items[gt_idx]["bbox"])
-                    )
-                    gt_area = max(
-                        0,
-                        (gt_items[gt_idx]["bbox"][2] - gt_items[gt_idx]["bbox"][0])
-                        * (gt_items[gt_idx]["bbox"][3] - gt_items[gt_idx]["bbox"][1]),
-                    )
-                    pred_area = max(
-                        0,
-                        (pred_items[pred_idx]["bbox"][2] - pred_items[pred_idx]["bbox"][0])
-                        * (pred_items[pred_idx]["bbox"][3] - pred_items[pred_idx]["bbox"][1]),
-                    )
-                    if gt_area > 0:
-                        all_bbox_area_error.append(abs(pred_area - gt_area) / gt_area)
-
-        sample_cer = float(np.mean(sample_cers)) if sample_cers else 1.0
-        sample_wer = float(np.mean(sample_wers)) if sample_wers else 1.0
-        sample_iou = float(np.mean(sample_ious)) if sample_ious else 0.0
-        all_sample_cer.append(sample_cer)
-        all_sample_wer.append(sample_wer)
-        detection_rates.append(detection_rate)
-
-        p50, r50, f50 = sample_pr.get(0.5, (0.0, 0.0, 0.0))
-        per_sample.append(
-            {
-                "page_id": result.get("page_id"),
-                "cer": sample_cer,
-                "wer": sample_wer,
-                "mean_iou": sample_iou,
-                "num_gt": n_gt,
-                "num_pred": n_pred,
-                "detection_rate": detection_rate,
-                "precision@0_5": p50,
-                "recall@0_5": r50,
-                "f1@0_5": f50,
-            }
-        )
-
-    metrics["cer"] = float(np.mean(all_sample_cer)) if all_sample_cer else 1.0
-    metrics["wer"] = float(np.mean(all_sample_wer)) if all_sample_wer else 1.0
-    metrics["exact_match_rate"] = exact_matches / max(len(results), 1)
-    metrics["mean_iou"] = float(np.mean(all_matched_iou)) if all_matched_iou else 0.0
-    metrics["median_iou"] = float(np.median(all_matched_iou)) if all_matched_iou else 0.0
-    metrics["mean_giou"] = float(np.mean(all_matched_giou)) if all_matched_giou else 0.0
-    metrics["mean_bbox_area_error"] = (
-        float(np.mean(all_bbox_area_error)) if all_bbox_area_error else 0.0
-    )
-    metrics["avg_detection_rate"] = float(np.mean(detection_rates)) if detection_rates else 0.0
-    metrics["avg_inference_time"] = float(np.mean(inference_times)) if inference_times else 0.0
-    metrics["generation_errors"] = sum(bool(result.get("error")) for result in results)
-
-    for threshold in IOU_THRESHOLDS:
-        suffix = str(threshold).replace(".", "_")
-        metrics[f"precision@{suffix}"] = (
-            float(np.mean(precision_by_threshold[threshold]))
-            if precision_by_threshold[threshold]
-            else 0.0
-        )
-        metrics[f"recall@{suffix}"] = (
-            float(np.mean(recall_by_threshold[threshold]))
-            if recall_by_threshold[threshold]
-            else 0.0
-        )
-        metrics[f"f1@{suffix}"] = (
-            float(np.mean(f1_by_threshold[threshold]))
-            if f1_by_threshold[threshold]
-            else 0.0
-        )
-
-    metrics["iou_distribution"] = [float(value) for value in all_matched_iou]
-    metrics["cer_distribution"] = [float(value) for value in all_sample_cer]
-    metrics["bbox_area_error_distribution"] = [float(value) for value in all_bbox_area_error]
-    metrics["per_sample"] = per_sample
-
-    ious = metrics["iou_distribution"]
-    metrics["iou_p25"] = float(np.percentile(ious, 25)) if ious else 0.0
-    metrics["iou_p75"] = float(np.percentile(ious, 75)) if ious else 0.0
-    metrics["iou_p90"] = float(np.percentile(ious, 90)) if ious else 0.0
-    metrics["iou_p95"] = float(np.percentile(ious, 95)) if ious else 0.0
-    metrics["cer_median"] = float(np.median(metrics["cer_distribution"])) if metrics["cer_distribution"] else 1.0
-    metrics["combined_score"] = (
-        (1 - min(max(metrics["cer"], 0.0), 1.0)) * 0.4
-        + metrics["f1@0_5"] * 0.3
-        + metrics["mean_iou"] * 0.2
-        + metrics["avg_detection_rate"] * 0.1
-    )
-    return metrics
-
-
 def model_dtype(model):
     for param in model.parameters():
         if param.is_floating_point():
@@ -858,8 +578,8 @@ def _run_generation_benchmark(
             current_indices, entries, predictions, errors
         ):
             gt_text = extract_reference_text(entry)
-            gt_items = parse_bbox_output(gt_text)
-            pred_items = parse_bbox_output(pred_text)
+            gt_items = parse_bbox_lines(gt_text, BBOX_NORM_SCALE)
+            pred_items = parse_bbox_lines(pred_text, BBOX_NORM_SCALE)
             results.append(
                 {
                     "dataset_idx": dataset_index,
@@ -881,7 +601,7 @@ def _run_generation_benchmark(
             flush=True,
         )
 
-    metrics = compute_metrics_from_results(results)
+    metrics = page_report(results)
     benchmark_elapsed = time.perf_counter() - benchmark_start
     metrics["benchmark_wall_time"] = benchmark_elapsed
     metrics["pages_per_second"] = len(indices) / benchmark_elapsed if benchmark_elapsed > 0 else 0.0
@@ -1033,7 +753,7 @@ def find_best_checkpoint(output_dir):
 
 def configure_processor(model_id_or_path=MODEL_ID):
     print(f"Loading processor: {model_id_or_path}", flush=True)
-    processor = LightOnOcrProcessor.from_pretrained(model_id_or_path)
+    processor = LightOnOcrProcessor.from_pretrained(model_id_or_path, revision=pinned_revision(model_id_or_path))
     tokenizer = getattr(processor, "tokenizer", None)
     if tokenizer is not None:
         tokenizer.padding_side = "left"
@@ -1111,7 +831,9 @@ def load_lighton_model(model_id_or_path=MODEL_ID, for_training=False):
         kwargs["attn_implementation"] = attn_impl
     if device == "cuda":
         kwargs["device_map"] = {"": "cuda:0"}
-    model = LightOnOcrForConditionalGeneration.from_pretrained(model_id_or_path, **kwargs)
+    model = LightOnOcrForConditionalGeneration.from_pretrained(
+        model_id_or_path, revision=pinned_revision(model_id_or_path), **kwargs
+    )
     if device != "cuda":
         model.to(device)
     return model
@@ -1632,14 +1354,12 @@ def run_final_lighton_benchmark(model, processor, test_dataset):
         batch_generator=generate_lighton_predictions,
         batch_size=int(os.getenv("LIGHTON_BBOX_GEN_BATCH", "1")),
     )
-    save_benchmark(
-        FINAL_DIR / "benchmark_lighton_bbox.json",
-        os.getenv("HF_REPO", "Remidesbois/poneglyph-lightonocr2-1b-page-fr"),
-        metrics,
-        results,
-    )
+    # Page texts stay in OUTPUT_DIR; the published folder only receives aggregates.
+    private = OUTPUT_DIR / "private_benchmarks" / "benchmark_lighton_bbox.json"
+    save_benchmark(private, os.getenv("HF_REPO", "Remidesbois/poneglyph-lightonocr2-1b-page-fr"), metrics, results)
+    write_public_report(private, FINAL_DIR / "benchmark_lighton_bbox.json")
     if metrics["generation_errors"] and env_bool("LIGHTON_BBOX_FAIL_ON_GENERATION_ERROR", True):
-        raise RuntimeError("Held-out generation failed on one or more pages; see benchmark_lighton_bbox.json.")
+        raise RuntimeError("Held-out generation failed on one or more pages; see private_benchmarks/benchmark_lighton_bbox.json.")
     return metrics, results
 
 
@@ -1734,7 +1454,9 @@ def main():
     if hasattr(model.config, "use_cache"):
         model.config.use_cache = False
 
-    monitor = TrainingMonitorCallback(OUTPUT_DIR, os.getenv("LIGHTON_BBOX_RUN_NAME", f"LightOn BBox / {profile}"))
+    monitor = TrainingMonitorCallback(
+        OUTPUT_DIR, os.getenv("LIGHTON_BBOX_RUN_NAME", f"LightOn BBox / {profile}"), rich=env_bool("LIGHTON_BBOX_RICH", True),
+    )
     callbacks = [monitor]
     patience = int(os.getenv("LIGHTON_BBOX_EARLY_STOPPING_PATIENCE", "2"))
     if patience > 0 and not args.smoke_steps:

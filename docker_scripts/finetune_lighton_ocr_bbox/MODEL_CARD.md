@@ -31,7 +31,7 @@ Coordinates are integers normalized to **`[0,1000]`** in the image reference fra
 
 Evaluation was run on the complete held-out **test split: 221 pages, 1,920 annotated text zones**. The model generated 1,903 zones (99.11% of the GT count).
 
-The table below reports the corrected global metrics. These are recomputed from every raw page prediction in `benchmark_lighton_bbox.json`; the full values and definitions are stored in [`benchmark_lighton_bbox_corrected.json`](benchmark_lighton_bbox_corrected.json).
+The table below reports the corrected global metrics. These are recomputed from every raw page prediction; the full values and definitions are stored in [`benchmark_lighton_bbox_corrected.json`](https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-page-fr/blob/fb35b7f4f99b282d5c2867d5cf23e66df0d03925/benchmark_lighton_bbox_corrected.json).
 
 | Metric | Final score |
 |---|---:|
@@ -192,7 +192,7 @@ y2_px = y2 * H / 1000
 
 ## Benchmark artifacts
 
-- `benchmark_lighton_bbox.json`: raw final benchmark with all 221 page predictions and the legacy metrics emitted by the training pipeline.
+- `benchmark_lighton_bbox.json`: legacy metrics emitted by the training pipeline. Page texts and predictions are not published.
 - `benchmark_lighton_bbox_corrected.json`: corrected global/micro metrics derived from those same predictions, including metric definitions and the combined-score formula.
 
 ## Limitations

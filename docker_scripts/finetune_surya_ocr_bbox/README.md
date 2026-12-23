@@ -45,13 +45,13 @@ dataset/export and benchmark scripts in this repo.
 Default output repo:
 
 ```text
-Remidesbois/surya-ocr-2-poneglyph-bbox
+Remidesbois/poneglyph-surya-ocr2-page-fr
 ```
 
 Default LightOn comparison repo:
 
 ```text
-Remidesbois/LightonOCR-2-1b-poneglyph-bbox
+Remidesbois/poneglyph-lightonocr2-1b-page-fr
 ```
 
 ## Run
@@ -102,9 +102,12 @@ RUNPOD_POD_ID
 
 ## Dataset Contract
 
-The exporter reads Supabase table `bulles`, filters `statut = "Valid\u00e9"` by
-default, groups annotations by page, resizes each full page to a 1540px longest
-side, normalizes bboxes to `[0, 1000]`, and splits by `id_page`.
+The exporter reads validated rows of the `ocr_training_bubbles` view, which leaves
+out pages holding machine-consensus text, groups annotations by page, resizes each
+full page to a 1540px longest side and normalizes bboxes to `[0, 1000]`. Whole
+volumes go to one split (`common_training/split_manifest.json`); blind volumes are
+never exported. `PONEGLYPH_HISTORICAL_SPLIT=surya-bbox` keeps the split of the
+published model when training it again.
 
 Target output example:
 
@@ -245,7 +248,9 @@ separate; set `SURYA_BBOX_SKIP_UPLOAD=1` to disable it.
 
 The benchmark computes:
 
-- CER / WER on bubbles matched at IoU 0.5
+- `page-ocr-v1`: CER, WER and F1 with missed and extra bubbles counted as errors;
+  the only block comparable with other page models
+- CER / WER on bubbles matched at IoU 0.5 (`page-matched-v0`, historical)
 - mean and median IoU
 - GIoU
 - bbox area error
@@ -263,9 +268,10 @@ penalty of 1 on nonempty pages with no matches. No-match IoU is 0. Benchmark
 latency includes preprocessing and generation, synchronizes CUDA, and includes
 first-use kernel overhead; it is not a warm-kernel-only throughput claim.
 
-The same held-out pages are then evaluated with
-`Remidesbois/poneglyph-lightonocr2-1b-page-fr`, and the comparison is saved in
-`comparison_lighton_bbox.json` for the generated Hugging Face README.
+The LightOn page model is then evaluated on the test pages it never saw during its own
+training or validation, and the comparison is saved in `comparison_lighton_bbox.json`
+for the generated Hugging Face README. Texts and predictions stay in
+`outputs_surya_bbox/private_benchmarks/`; only aggregates enter the model folder.
 
 ## Local Inference
 
@@ -298,8 +304,6 @@ build.bat
 REM or build + push:
 build_and_push.bat
 
-REM equivalent manual build:
-docker build -f Dockerfile -t remidesbois/surya-ocr-bbox-finetune:latest ..\..
 docker run --rm -it --gpus all --shm-size=8g ^
   --env-file ../../backend/.env ^
   --env-file ../../.env ^
@@ -346,5 +350,5 @@ Docker build, real-model quality or achieved 5090 performance; use an actual
   text plus bboxes.
 - The generated text format is strict, but still model-generated. Downstream
   parsers must reject malformed lines.
-- The LightOn comparison is only meaningful when both models run on the exact
-  same exported test split.
+- Most test pages of the current release were in the LightOn training set (114 of
+  166): only the 35 pages unseen by both models can compare them.

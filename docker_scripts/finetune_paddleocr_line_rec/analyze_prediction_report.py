@@ -3,16 +3,14 @@ import csv
 import html
 import json
 import re
+import sys
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean, median
 
-
-try:
-    import editdistance
-except Exception:  # noqa: BLE001
-    editdistance = None
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common_training.metrics import edit_distance  # noqa: E402
 
 
 PUNCT_TRANSLATION = str.maketrans(
@@ -47,26 +45,6 @@ def read_json(path: Path | None) -> dict:
     if not path or not path.exists():
         return {}
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def levenshtein(left: str, right: str) -> int:
-    if editdistance is not None:
-        return int(editdistance.eval(left, right))
-    if len(left) < len(right):
-        left, right = right, left
-    previous = list(range(len(right) + 1))
-    for i, left_char in enumerate(left, start=1):
-        current = [i]
-        for j, right_char in enumerate(right, start=1):
-            current.append(
-                min(
-                    previous[j] + 1,
-                    current[j - 1] + 1,
-                    previous[j - 1] + (left_char != right_char),
-                )
-            )
-        previous = current
-    return previous[-1]
 
 
 def align_ops(reference: str, prediction: str) -> list[tuple[str, str, str]]:
@@ -175,13 +153,13 @@ class MetricBucket:
         case_pred = norm_pred.casefold()
 
         self.samples += 1
-        self.raw_distance += levenshtein(reference, prediction)
+        self.raw_distance += edit_distance(reference, prediction)
         self.raw_chars += len(reference)
         self.raw_exact += int(reference == prediction)
-        self.normalized_distance += levenshtein(norm_ref, norm_pred)
+        self.normalized_distance += edit_distance(norm_ref, norm_pred)
         self.normalized_chars += len(norm_ref)
         self.normalized_exact += int(norm_ref == norm_pred)
-        self.casefold_distance += levenshtein(case_ref, case_pred)
+        self.casefold_distance += edit_distance(case_ref, case_pred)
         self.casefold_chars += len(case_ref)
         self.casefold_exact += int(case_ref == case_pred)
 
@@ -297,8 +275,8 @@ def summarize_rows(rows: list[dict], args: argparse.Namespace) -> tuple[dict, li
             elif op == "insertion":
                 insertions[right] += 1
 
-        raw_distance = levenshtein(reference, prediction)
-        normalized_distance = levenshtein(norm_ref, norm_pred)
+        raw_distance = edit_distance(reference, prediction)
+        normalized_distance = edit_distance(norm_ref, norm_pred)
         enriched_row = {
             **row,
             "raw_distance": raw_distance,

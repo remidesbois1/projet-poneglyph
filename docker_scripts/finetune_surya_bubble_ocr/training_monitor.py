@@ -4,7 +4,6 @@ import html
 import json
 import math
 import os
-import re
 import sys
 import time
 import uuid
@@ -15,69 +14,14 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common_training.training_monitor import atomic_json, duration, json_safe, svg_chart  # noqa: E402
+
 try:
     from transformers import TrainerCallback
 except ImportError:
     class TrainerCallback:
         pass
-
-
-def json_safe(value):
-    if isinstance(value, dict):
-        return {
-            str(key): "[REDACTED]" if re.search(r"(^|_)(token|secret|password|api_key|credentials)$", str(key), re.I)
-            else json_safe(item) for key, item in value.items()
-        }
-    if isinstance(value, (tuple, list)):
-        return [json_safe(item) for item in value]
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if value is None or isinstance(value, (str, int, bool)):
-        return value
-    if hasattr(value, "item"):
-        return json_safe(value.item())
-    return str(value)
-
-
-def atomic_json(path, payload):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(json_safe(payload), ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    temporary.replace(path)
-
-
-def duration(seconds):
-    if seconds is None or not math.isfinite(seconds):
-        return "--"
-    hours, rest = divmod(max(0, int(seconds)), 3600)
-    minutes, seconds = divmod(rest, 60)
-    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
-
-
-def svg_chart(history, series):
-    colors = ("#8bb9d5", "#d6b584", "#9cbd9d")
-    datasets = [[(r["step"], r[key]) for r in history if isinstance(r.get(key), (int, float)) and math.isfinite(r[key])] for key in series]
-    points = [p for dataset in datasets for p in dataset]
-    if not points:
-        return '<p class="empty">En attente de mesures</p>'
-    xmin, xmax = min(x for x, y in points), max(x for x, y in points)
-    ymin, ymax = min(y for x, y in points), max(y for x, y in points)
-    xr, yr = max(xmax - xmin, 1), ymax - ymin or max(abs(ymax) * 0.1, 0.01)
-    content = ['<svg viewBox="0 0 540 210" role="img" aria-label="Courbes par etape">']
-    for i in range(4):
-        y = 18 + i * 52
-        content.append(f'<line x1="62" x2="524" y1="{y}" y2="{y}" stroke="#303740"/><text x="56" y="{y+4}" text-anchor="end">{ymax-i*yr/3:.3g}</text>')
-    for dataset, color in zip(datasets, colors):
-        coords = [(62 + (x-xmin)/xr*462, 18 + (ymax-y)/yr*156) for x, y in dataset]
-        encoded = " ".join(f"{x:.1f},{y:.1f}" for x, y in coords)
-        content.append(f'<polyline points="{encoded}" fill="none" stroke="{color}" stroke-width="2"/>')
-        if len(coords) == 1:
-            x, y = coords[0]
-            content.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3" fill="{color}"/>')
-    content.append(f'<text x="62" y="202">{xmin}</text><text x="524" y="202" text-anchor="end">{xmax} steps</text></svg>')
-    content.append('<div class="legend">' + " ".join(f'<span style="color:{color}">{html.escape(key)}</span>' for key, color in zip(series, colors)) + '</div>')
-    return "".join(content)
 
 
 def write_dashboard(path, summary, history):
@@ -269,7 +213,6 @@ class TrainingMonitorCallback(TrainerCallback):
 
 def write_final_report(output_dir, benchmark, summary):
     """Export durable PNG/SVG figures, CSV and a portable HTML report for this run."""
-    import numpy as np
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

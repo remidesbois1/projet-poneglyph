@@ -9,7 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from create_report import distance
+from create_report import edit_distance
 
 
 def quality(rows):
@@ -17,7 +17,7 @@ def quality(rows):
     errors = []
     for row in rows:
         ref, pred = row["groundTruth"], row["text"]
-        ce, we = distance(ref, pred), distance(ref.split(), pred.split())
+        ce, we = edit_distance(ref, pred), edit_distance(ref.split(), pred.split())
         chars += len(ref)
         words += len(ref.split())
         char_errors += ce

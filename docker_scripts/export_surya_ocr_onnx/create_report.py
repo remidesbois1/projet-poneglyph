@@ -2,6 +2,7 @@
 import argparse
 import html
 import json
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -9,14 +10,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-
-def distance(a, b):
-    row = list(range(len(b) + 1))
-    for i, char in enumerate(a, 1):
-        previous, row[0] = row[0], i
-        for j, other in enumerate(b, 1):
-            previous, row[j] = row[j], min(row[j] + 1, row[j-1] + 1, previous + (char != other))
-    return row[-1]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common_training.metrics import edit_distance  # noqa: E402
 
 
 def main(directory):
@@ -34,7 +29,7 @@ def main(directory):
                "complete_generations": sum(not x["tokenLimit"] for x in results),
                "native_conformity": sum(x["text"] == x["reference"] for x in results),
                "blank_outputs": sum(not x["text"] for x in results),
-               "validation_cer": sum(distance(examples[x["id"]]["reference"], x["text"]) for x in results) / sum(len(examples[x["id"]]["reference"]) for x in results),
+               "validation_cer": sum(edit_distance(examples[x["id"]]["reference"], x["text"]) for x in results) / sum(len(examples[x["id"]]["reference"]) for x in results),
                "validation_exact": sum(x["text"] == examples[x["id"]]["reference"] for x in results) / len(results),
                "export_bytes": sum(x["bytes"] for x in manifest["files"].values()),
                "source_sha256": manifest["source_sha256"], "stress": stress,

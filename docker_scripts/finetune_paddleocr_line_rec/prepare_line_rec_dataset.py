@@ -1,27 +1,20 @@
 import argparse
 import csv
 import hashlib
-import io
 import json
 import math
 import os
 import re
 import shutil
-import threading
+import sys
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 from PIL import Image
-from PIL import ImageOps
-from sklearn.model_selection import train_test_split
-from supabase import Client
 from supabase import create_client
 from tqdm import tqdm
-from ultralytics import YOLO
 
 try:
     import pillow_avif  # noqa: F401
@@ -34,6 +27,10 @@ DEFAULT_DETECTOR = Path("/workspace/line_detector/best.pt")
 DEFAULT_OUTPUT_DIR = Path("/workspace/outputs_paddleocr_line_rec")
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent.parent
+sys.path.insert(0, str(SCRIPT_DIR.parent))
+from common_training.bubbles import fetch_validated_bubbles, page_tomes, provenance_counts  # noqa: E402
+from common_training.page_images import iter_pages  # noqa: E402
+from common_training.splits import load_manifest as load_split_manifest, split_pages  # noqa: E402
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(SCRIPT_DIR.parent / ".env")
@@ -227,7 +224,7 @@ def dedupe_line_boxes(boxes: list[LineBox], threshold: float) -> list[LineBox]:
     return kept
 
 
-def predict_line_boxes(model: YOLO, image: Image.Image, conf: float, iou: float, imgsz: int, line_nms_iou: float) -> list[LineBox]:
+def predict_line_boxes(model, image: Image.Image, conf: float, iou: float, imgsz: int, line_nms_iou: float) -> list[LineBox]:
     result = model.predict(image, conf=conf, iou=iou, imgsz=imgsz, verbose=False)[0]
     boxes = []
     img_w, img_h = image.size
@@ -302,30 +299,6 @@ def require_supabase_env() -> tuple[str, str]:
     return url, key
 
 
-def fetch_all_bubbles(client: Client, page_size: int, status_value: str) -> list[dict]:
-    print(f"Fetching bubbles from Supabase with statut={status_value!r}...", flush=True)
-    bubbles = []
-    offset = 0
-    while True:
-        response = (
-            client.table("ocr_training_bubbles")
-            .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
-            .eq("statut", status_value)
-            .range(offset, offset + page_size - 1)
-            .execute()
-        )
-        batch = response.data or []
-        if not batch:
-            break
-        bubbles.extend(batch)
-        print(f"  fetched {len(bubbles)} bubbles so far", flush=True)
-        if len(batch) < page_size:
-            break
-        offset += page_size
-    print(f"Total validated bubbles fetched: {len(bubbles)}", flush=True)
-    return bubbles
-
-
 def build_page_groups(bubbles: list[dict], min_text_len: int) -> tuple[dict, dict]:
     pages = defaultdict(lambda: {"url_image": None, "bubbles": []})
     skipped = defaultdict(int)
@@ -366,73 +339,6 @@ def build_page_groups(bubbles: list[dict], min_text_len: int) -> tuple[dict, dic
     return pages, dict(skipped)
 
 
-def split_pages(page_ids: list[str], val_size: float, test_size: float, seed: int) -> dict[str, list[str]]:
-    if len(page_ids) == 1:
-        return {"train": sorted(page_ids), "val": [], "test": []}
-    if len(page_ids) == 2:
-        sorted_ids = sorted(page_ids)
-        return {"train": [sorted_ids[0]], "val": [sorted_ids[1]], "test": []}
-    if len(page_ids) < 3:
-        raise ValueError("At least 3 distinct pages are required for page-level train/val/test split.")
-    if val_size <= 0 or test_size < 0 or val_size + test_size >= 1:
-        raise ValueError("--val-size must be > 0, --test-size must be >= 0, and their sum must be < 1.")
-    train_ids, holdout_ids = train_test_split(
-        sorted(page_ids),
-        test_size=val_size + test_size,
-        random_state=seed,
-        shuffle=True,
-    )
-    if test_size > 0:
-        relative_test_size = test_size / (val_size + test_size)
-        val_ids, test_ids = train_test_split(
-            holdout_ids,
-            test_size=relative_test_size,
-            random_state=seed,
-            shuffle=True,
-        )
-    else:
-        val_ids, test_ids = holdout_ids, []
-    return {"train": sorted(train_ids), "val": sorted(val_ids), "test": sorted(test_ids)}
-
-
-def download_pages(pages: dict, workers: int, timeout: int) -> dict[str, Image.Image]:
-    print(f"Downloading {len(pages)} unique source pages...", flush=True)
-    page_cache = {}
-    lock = threading.Lock()
-
-    def download_one(page_id: str, url: str) -> None:
-        try:
-            response = requests.get(url, timeout=timeout)
-            response.raise_for_status()
-            with Image.open(io.BytesIO(response.content)) as image:
-                page_image = ImageOps.exif_transpose(image).convert("RGB")
-            with lock:
-                page_cache[page_id] = page_image
-        except Exception as exc:  # noqa: BLE001
-            print(f"  failed to download page {page_id}: {exc}", flush=True)
-
-    with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = [
-            executor.submit(download_one, page_id, data["url_image"])
-            for page_id, data in pages.items()
-        ]
-        for _ in tqdm(as_completed(futures), total=len(futures), desc="Downloading pages"):
-            pass
-    print(f"Cached pages: {len(page_cache)}/{len(pages)}", flush=True)
-    return page_cache
-
-
-def download_page_image(page_id: str, url: str, timeout: int) -> Image.Image | None:
-    try:
-        response = requests.get(url, timeout=timeout)
-        response.raise_for_status()
-        with Image.open(io.BytesIO(response.content)) as image:
-            return ImageOps.exif_transpose(image).convert("RGB")
-    except Exception as exc:  # noqa: BLE001
-        print(f"  failed to download page {page_id}: {exc}", flush=True)
-        return None
-
-
 def iter_source_bubbles(args: argparse.Namespace):
     manifest = load_manifest(args.source_dir)
     entries = list((manifest.get("bubbles") or {}).items())
@@ -450,7 +356,8 @@ def iter_source_bubbles(args: argparse.Namespace):
 def iter_supabase_bubbles(args: argparse.Namespace):
     url, key = require_supabase_env()
     client = create_client(url, key)
-    bubbles = fetch_all_bubbles(client, args.supabase_page_size, args.status_value)
+    bubbles = fetch_validated_bubbles(client, args.status_value, args.supabase_page_size)
+    print(f"Transcription provenance: {provenance_counts(bubbles)}", flush=True)
     pages, grouping_skips = build_page_groups(bubbles, args.min_text_len)
     if args.limit:
         limited_pages = {}
@@ -463,22 +370,15 @@ def iter_supabase_bubbles(args: argparse.Namespace):
             if remaining <= 0:
                 break
         pages = limited_pages
-    page_splits = split_pages(list(pages.keys()), args.val_size, args.test_size, args.seed)
-    print("Page-level split:", flush=True)
-    for split, page_ids in page_splits.items():
-        print(f"  {split}: {len(page_ids)} pages, {sum(len(pages[p]['bubbles']) for p in page_ids)} bubbles", flush=True)
-
+    tomes = page_tomes(bubbles)
+    page_splits = split_pages({page_id: tomes[page_id] for page_id in pages})
     page_to_split = {page_id: split for split, ids in page_splits.items() for page_id in ids}
-    print(f"Streaming {len(pages)} source pages one by one to keep RAM low...", flush=True)
     yielded = 0
-    for page_id in tqdm(sorted(pages), desc="Streaming pages"):
-        page_image = download_page_image(page_id, pages[page_id]["url_image"], args.request_timeout)
+    selected = {page_id: pages[page_id] for page_id in sorted(page_to_split)}
+    for page_id, page_image in iter_pages(selected, 64, args.download_workers, args.request_timeout):
         for bubble in pages[page_id]["bubbles"]:
             if args.limit and yielded >= args.limit:
                 return
-            if page_image is None:
-                yield bubble["id"], None, None, "missing_page_image"
-                continue
             crop = crop_bubble_image(page_image, bubble, args.bubble_crop_pad)
             if crop is None:
                 yield bubble["id"], None, None, "invalid_bubble_crop"
@@ -525,10 +425,14 @@ def export_dataset(args: argparse.Namespace) -> Path:
     for split in ("train", "val", "test"):
         (images_root / split).mkdir(parents=True, exist_ok=True)
 
+    from ultralytics import YOLO
+
     model = YOLO(str(detector_path))
     rows = {"train": [], "val": [], "test": []}
     stats = {
         "source": args.source_mode,
+        "shared_split_sha256": load_split_manifest()["sha256"],
+        "historical_split": os.getenv("PONEGLYPH_HISTORICAL_SPLIT"),
         "source_dir": str(args.source_dir.resolve()) if args.source_dir else None,
         "detector": str(detector_path),
         "bubbles_seen": 0,
@@ -555,7 +459,7 @@ def export_dataset(args: argparse.Namespace) -> Path:
         for bubble_id, entry, image, skip_reason in tqdm(records, desc="YOLO bubble-to-line"):
             stats["bubbles_seen"] += 1
             if skip_reason:
-                if skip_reason in {"missing_image", "missing_page_image", "invalid_bubble_crop"}:
+                if skip_reason in {"missing_image", "invalid_bubble_crop"}:
                     stats["bubbles_without_image"] += 1
                 continue
 
@@ -668,9 +572,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--val-ratio", type=float, default=0.1)
     parser.add_argument("--limit", type=int, default=0, help="Optional bubble limit for smoke tests.")
     parser.add_argument("--clean", action="store_true")
-    parser.add_argument("--val-size", type=float, default=float(os.getenv("PPOCR_VAL_SIZE", "0.15")))
-    parser.add_argument("--test-size", type=float, default=float(os.getenv("PPOCR_TEST_SIZE", "0.15")))
-    parser.add_argument("--seed", type=int, default=int(os.getenv("PPOCR_RANDOM_SEED", "42")))
     parser.add_argument("--min-text-len", type=int, default=int(os.getenv("PPOCR_MIN_TEXT_LENGTH", "1")))
     parser.add_argument("--bubble-crop-pad", type=int, default=int(os.getenv("PPOCR_BUBBLE_CROP_PAD_PX", "0")))
     parser.add_argument("--supabase-page-size", type=int, default=int(os.getenv("PPOCR_SUPABASE_PAGE_SIZE", "1000")))

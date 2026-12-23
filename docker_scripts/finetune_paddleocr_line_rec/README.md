@@ -1,5 +1,10 @@
 # PP-OCRv6 Bubble Line Recognition
 
+> The model in production was retrained on 2026-11-03 by
+> [`retrain_ppocr_pipeline`](../retrain_ppocr_pipeline/README.md), which reuses the
+> trainer of this folder on the exact browser inputs. This page describes the
+> dataset builder and the June pipeline.
+
 This package prepares and launches a bubble-as-single-line recognition fine-tune
 path for:
 
@@ -11,11 +16,12 @@ It uses the YOLO26n bubble-line detector trained in:
 
 ## Pipeline
 
-1. Fetch validated bubbles from Supabase, using the same source fields as the
-   Surya bubble OCR pipeline: `bulles(id, x, y, w, h, texte_propose, id_page,
-   pages(url_image))`.
-2. Split at page level into train/val/test to avoid page leakage.
-3. Download source pages and crop each validated bubble.
+1. Fetch validated bubbles from the `ocr_training_bubbles` view, shared by every
+   OCR pipeline.
+2. Assign whole volumes to train/val/test (`common_training/split_manifest.json`).
+   Set `PONEGLYPH_HISTORICAL_SPLIT` to keep the split of a published model.
+3. Download source pages (HTTP or private R2) and crop each validated bubble. A
+   missing page stops the export.
 4. Run the trained YOLO line detector inside each bubble crop.
 5. Deduplicate overlapping line boxes, then sort them in reading order.
 6. Crop the visual lines and stitch them left-to-right into one single-line
@@ -116,7 +122,7 @@ Analyze validation errors after a run:
 ```bat
 docker run --rm --gpus all --shm-size=4g --entrypoint python ^
   -v "%cd%\outputs:/workspace/outputs_paddleocr_line_rec" ^
-  paddleocr-line-rec-finetune /app/analyze_val_errors.py --batch-size 1
+  paddleocr-line-rec-finetune analyze_val_errors.py --batch-size 1
 ```
 
 This writes `outputs/val_error_analysis/summary.json`,
@@ -163,9 +169,9 @@ Export the best recognizer checkpoint for ONNX Runtime Web:
 
 ```bat
 docker run --rm --entrypoint bash ^
-  -v "%cd%:/app" ^
+  -v "%cd%/outputs:/app/finetune_paddleocr_line_rec/outputs" ^
   paddleocr-line-rec-finetune:latest ^
-  -lc "python /app/export_ppocrv6_onnx.py --model-dir /app/outputs/ppocrv6_medium_rec_line_finetune_best --output-dir /app/outputs/onnx_web_release --sample-image /app/outputs/bubble_single_line_rec_dataset/images/val --max-samples 8 --postprocess-train-labels /app/outputs/bubble_single_line_rec_dataset/rec_gt_train.txt"
+  -lc "python export_ppocrv6_onnx.py --model-dir outputs/ppocrv6_medium_rec_line_finetune_best --output-dir outputs/onnx_web_release --sample-image outputs/bubble_single_line_rec_dataset/images/val --max-samples 8 --postprocess-train-labels outputs/bubble_single_line_rec_dataset/rec_gt_train.txt"
 ```
 
 The browser package is published under:

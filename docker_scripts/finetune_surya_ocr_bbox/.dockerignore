@@ -1,9 +1,0 @@
-__pycache__/
-*.pyc
-.env
-surya_bbox_dataset/
-outputs_surya_bbox/
-logs/
-*.log
-test/output/
-hf-cache/

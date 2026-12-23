@@ -1,12 +1,8 @@
+# Allow-list: pages, crops, runs, weights and .env files never reach the build context.
 **
-!finetune_lighton_ocr
-!finetune_lighton_ocr/**
-!common_training
-!common_training/**
-
-**/__pycache__
-**/*.pyc
-**/.env
-**/lighton_dataset
-**/outputs_lighton_manga
-**/logs
+!docker_scripts/common_training/*.py
+!docker_scripts/common_training/*.json
+!docker_scripts/finetune_lighton_ocr/*.py
+!docker_scripts/finetune_lighton_ocr/requirements.txt
+!docker_scripts/finetune_lighton_ocr/constraints.txt
+!packages/shared/src/llm-prompts.json

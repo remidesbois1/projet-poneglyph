@@ -14,3 +14,4 @@ supabase==2.31.0
 requests==2.34.2
 filelock==3.32.3
 boto3==1.43.89
+tqdm==4.67.1

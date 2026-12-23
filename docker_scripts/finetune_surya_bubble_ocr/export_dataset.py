@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -9,7 +8,6 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from PIL import Image
-from sklearn.model_selection import train_test_split
 from supabase import Client, create_client
 from tqdm import tqdm
 
@@ -24,10 +22,12 @@ except ImportError:
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
-import sys
 sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
-from common_training.prompts import get_prompt
-from common_training.page_images import download_pages as load_source_pages
+from common_training.bubbles import fetch_validated_bubbles, page_tomes, provenance_counts, source_view  # noqa: E402
+from common_training.page_images import download_pages  # noqa: E402
+from common_training.prompts import get_prompt  # noqa: E402
+from common_training.splits import load_manifest, tome_split, verify_split_integrity  # noqa: E402
+from common_training.splits import split_pages as shared_split_pages  # noqa: E402
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
@@ -39,9 +39,6 @@ SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 
 OUTPUT_DIR = Path(os.getenv("SURYA_DATASET_DIR", str(SCRIPT_DIR / "surya_bubble_dataset")))
 SPLIT_REFERENCE_DIR = os.getenv("SURYA_SPLIT_REFERENCE_DIR", "").strip()
-VAL_SIZE = float(os.getenv("SURYA_VAL_SIZE", "0.15"))
-TEST_SIZE = float(os.getenv("SURYA_TEST_SIZE", "0.15"))
-RANDOM_SEED = int(os.getenv("SURYA_RANDOM_SEED", "42"))
 MIN_TEXT_LENGTH = int(os.getenv("SURYA_MIN_TEXT_LENGTH", "1"))
 ALLOW_EMPTY_TEXT = os.getenv("SURYA_ALLOW_EMPTY_TEXT", "0").lower() not in {
     "0",
@@ -119,36 +116,6 @@ def crop_bubble_image(page_image: Image.Image, x, y, w, h):
     return page_image.crop((x1, y1, x2, y2)).convert("RGB")
 
 
-def fetch_all_bubbles(supabase: Client):
-    print("Fetching validated bubbles from Supabase...", flush=True)
-    bubbles = []
-    offset = 0
-
-    while True:
-        response = (
-            supabase.table("ocr_training_bubbles")
-            .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
-            .eq("statut", "Validé")
-            .order("id")
-            .range(offset, offset + SUPABASE_PAGE_SIZE - 1)
-            .execute()
-        )
-
-        batch = response.data or []
-        if not batch:
-            break
-
-        bubbles.extend(batch)
-        print(f"  fetched {len(bubbles)} bubbles so far", flush=True)
-
-        if len(batch) < SUPABASE_PAGE_SIZE:
-            break
-        offset += SUPABASE_PAGE_SIZE
-
-    print(f"Total validated bubbles fetched: {len(bubbles)}", flush=True)
-    return bubbles
-
-
 def build_page_groups(bubbles):
     pages = defaultdict(lambda: {"url_image": None, "bubbles": []})
     skipped = defaultdict(int)
@@ -199,21 +166,6 @@ def build_page_groups(bubbles):
     return pages, dict(skipped)
 
 
-def verify_split_integrity(splits) -> None:
-    seen = {}
-    leaks = []
-    for split_name, page_ids in splits.items():
-        for page_id in page_ids:
-            previous = seen.get(page_id)
-            if previous and previous != split_name:
-                leaks.append((page_id, previous, split_name))
-            seen[page_id] = split_name
-
-    if leaks:
-        details = ", ".join(f"{page_id}: {a}/{b}" for page_id, a, b in leaks[:10])
-        raise RuntimeError(f"Page-level split leak detected: {details}")
-
-
 def load_reference_page_splits(reference_dir):
     """Recover all existing page assignments, rejecting incomplete or leaky references."""
     assignments = {}
@@ -240,55 +192,26 @@ def load_reference_page_splits(reference_dir):
     return assignments
 
 
-def split_pages(page_ids, reference_dir=None):
-    if VAL_SIZE <= 0 or TEST_SIZE <= 0 or VAL_SIZE + TEST_SIZE >= 1:
-        raise ValueError("SURYA_VAL_SIZE and SURYA_TEST_SIZE must be > 0 and sum to < 1.")
-    if len(page_ids) < 3:
-        raise ValueError("At least 3 distinct pages are required for train/val/test splits.")
-
-    if reference_dir:
-        reference = load_reference_page_splits(reference_dir)
-        splits = {name: [] for name in ("train", "val", "test")}
-        new_count = 0
-        for page_id in sorted(str(value) for value in page_ids):
-            split_name = reference.get(page_id)
-            if split_name is None:
-                # Hashing keeps assignments stable when other pages are added.
-                digest = hashlib.sha256(f"{RANDOM_SEED}:{page_id}".encode("utf-8")).digest()
-                draw = int.from_bytes(digest[:8], "big") / 2**64
-                split_name = "test" if draw < TEST_SIZE else "val" if draw < TEST_SIZE + VAL_SIZE else "train"
-                new_count += 1
+def split_pages(tomes, reference_dir=None):
+    """Shared per-tome split, or the page split of an earlier local dataset."""
+    if not reference_dir:
+        return shared_split_pages(tomes)
+    reference = load_reference_page_splits(reference_dir)
+    manifest = load_manifest()
+    splits = {name: [] for name in ("train", "val", "test")}
+    new_count = 0
+    for page_id in sorted(tomes):
+        split_name = reference.get(page_id)
+        if split_name is None:
+            split_name = tome_split(tomes[page_id], manifest)
+            new_count += 1
+        if split_name in splits:
             splits[split_name].append(page_id)
-        verify_split_integrity(splits)
-        if any(not ids for ids in splits.values()):
-            raise ValueError("A preserved page split is empty for the current dataset.")
-        print(f"Preserved page splits from {reference_dir}; assigned {new_count} new pages.", flush=True)
-        return splits
-
-    train_ids, holdout_ids = train_test_split(
-        sorted(page_ids),
-        test_size=VAL_SIZE + TEST_SIZE,
-        random_state=RANDOM_SEED,
-        shuffle=True,
-    )
-    relative_test_size = TEST_SIZE / (VAL_SIZE + TEST_SIZE)
-    val_ids, test_ids = train_test_split(
-        holdout_ids,
-        test_size=relative_test_size,
-        random_state=RANDOM_SEED,
-        shuffle=True,
-    )
-    splits = {
-        "train": sorted(train_ids),
-        "val": sorted(val_ids),
-        "test": sorted(test_ids),
-    }
     verify_split_integrity(splits)
+    if any(not ids for ids in splits.values()):
+        raise ValueError("A preserved page split is empty for the current dataset.")
+    print(f"Preserved page splits from {reference_dir}; assigned {new_count} new pages.", flush=True)
     return splits
-
-
-def download_pages(pages):
-    return load_source_pages(pages, DOWNLOAD_WORKERS, REQUEST_TIMEOUT_SECONDS)
 
 
 def entry_messages(image_file: str, text: str):
@@ -324,11 +247,7 @@ def write_split(split_name, page_ids, pages, page_cache):
     )
 
     for bubble in tqdm(split_bubbles, desc=split_name):
-        page_img = page_cache.get(bubble["page_id"])
-        if page_img is None:
-            skipped["missing_page_image"] += 1
-            continue
-
+        page_img = page_cache[bubble["page_id"]]
         crop = crop_bubble_image(page_img, bubble["x"], bubble["y"], bubble["w"], bubble["h"])
         if crop is None:
             skipped["invalid_or_empty_crop"] += 1
@@ -430,12 +349,13 @@ def verify_dataset(splits):
     return split_counts
 
 
-def write_report(splits, split_entries, grouping_skips, split_skips):
+def write_report(splits, split_entries, grouping_skips, split_skips, provenance):
     report = {
         "dataset_dir": str(OUTPUT_DIR),
-        "random_seed": RANDOM_SEED,
-        "val_size": VAL_SIZE,
-        "test_size": TEST_SIZE,
+        "source_table": source_view(),
+        "transcription_provenance": provenance,
+        "shared_split_sha256": load_manifest()["sha256"],
+        "historical_split": os.getenv("PONEGLYPH_HISTORICAL_SPLIT"),
         "allow_empty_text": ALLOW_EMPTY_TEXT,
         "min_text_length": MIN_TEXT_LENGTH,
         "crop_pad_px": CROP_PAD_PX,
@@ -475,18 +395,21 @@ def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-    bubbles = fetch_all_bubbles(supabase)
+    bubbles = fetch_validated_bubbles(supabase, page_size=SUPABASE_PAGE_SIZE)
     pages, grouping_skips = build_page_groups(bubbles)
     if not pages:
         raise RuntimeError("No valid bubbles were exported from Supabase.")
 
-    splits = split_pages(list(pages.keys()), SPLIT_REFERENCE_DIR or None)
+    tomes = page_tomes(bubbles)
+    splits = split_pages({page_id: tomes[page_id] for page_id in pages}, SPLIT_REFERENCE_DIR or None)
     print("Page-level split:", flush=True)
     for split_name, page_ids in splits.items():
         n_bubbles = sum(len(pages[page_id]["bubbles"]) for page_id in page_ids)
         print(f"  {split_name}: {len(page_ids)} pages, {n_bubbles} bubbles", flush=True)
 
-    page_cache = download_pages(pages)
+    page_cache = download_pages(
+        {page_id: pages[page_id] for ids in splits.values() for page_id in ids}, DOWNLOAD_WORKERS, REQUEST_TIMEOUT_SECONDS,
+    )
     split_entries = {}
     split_skips = {}
     for split_name, page_ids in splits.items():
@@ -495,7 +418,7 @@ def main():
         split_skips[split_name] = skipped
 
     verify_dataset(splits)
-    write_report(splits, split_entries, grouping_skips, split_skips)
+    write_report(splits, split_entries, grouping_skips, split_skips, provenance_counts(bubbles))
     print("Dataset export complete.", flush=True)
 
 

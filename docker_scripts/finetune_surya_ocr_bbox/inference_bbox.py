@@ -1,7 +1,6 @@
 import argparse
 import json
 import os
-import re
 from pathlib import Path
 
 import torch
@@ -15,6 +14,7 @@ DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
 import sys
 sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
+from common_training.metrics import parse_bbox_lines
 from common_training.prompts import get_prompt
 
 load_dotenv(SCRIPT_DIR / ".env")
@@ -24,8 +24,6 @@ load_dotenv(PROJECT_ROOT / ".env")
 DEFAULT_MODEL_ID = os.getenv("HF_REPO", "Remidesbois/poneglyph-surya-ocr2-page-fr")
 PROMPT = get_prompt("ocr_page_bbox_training_lines", "SURYA_BBOX_USER_PROMPT")
 BBOX_NORM_SCALE = int(os.getenv("SURYA_BBOX_NORM_SCALE", "1000"))
-BBOX_PATTERN = re.compile(r"(.+?)\s*\[(\d+),(\d+),(\d+),(\d+)\]")
-
 COLORS = [
     "#FF3B30",
     "#FF9500",
@@ -48,21 +46,6 @@ def parse_args():
     parser.add_argument("--json-output", default=None, help="Optional JSON output path.")
     parser.add_argument("--max-new-tokens", type=int, default=2048)
     return parser.parse_args()
-
-
-def parse_bbox_output(text: str):
-    results = []
-    for line in str(text or "").splitlines():
-        match = BBOX_PATTERN.match(line.strip())
-        if not match:
-            continue
-        bbox = [int(match.group(i)) for i in range(2, 6)]
-        if any(coord < 0 or coord > BBOX_NORM_SCALE for coord in bbox):
-            continue
-        if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
-            continue
-        results.append({"text": match.group(1).strip(), "bbox": bbox})
-    return results
 
 
 def model_dtype(model):
@@ -116,7 +99,7 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
     print(f"Loading processor: {args.model_id}", flush=True)
-    processor = AutoProcessor.from_pretrained(args.model_id, trust_remote_code=True)
+    processor = AutoProcessor.from_pretrained(args.model_id)
     tokenizer = getattr(processor, "tokenizer", None)
     if tokenizer is not None:
         tokenizer.padding_side = "left"
@@ -126,7 +109,6 @@ def main():
     print(f"Loading model on {device}: {args.model_id}", flush=True)
     kwargs = {
         "torch_dtype": dtype,
-        "trust_remote_code": True,
         "low_cpu_mem_usage": True,
     }
     if device == "cuda":
@@ -164,7 +146,7 @@ def main():
 
     gen_ids = output_ids[0, inputs["input_ids"].shape[1] :]
     output_text = processor.decode(gen_ids, skip_special_tokens=True).strip()
-    bubbles = parse_bbox_output(output_text)
+    bubbles = parse_bbox_lines(output_text, BBOX_NORM_SCALE)
 
     print("\nRAW OUTPUT")
     print("=" * 60)

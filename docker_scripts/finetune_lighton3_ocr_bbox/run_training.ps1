@@ -13,7 +13,7 @@ $activeTraining = @(docker ps --filter 'name=lighton3-bbox-training' --format '{
 $activeTraining += @(docker ps --format '{{.Names}}' | Where-Object { $_ -match '^lighton3-cer-refinement(-smoke)?$' })
 if ($activeTraining.Count -gt 0) { throw 'A LightOnOCR-3 run is active. Use its logs/dashboard before launching or exporting again.' }
 if ($Build) {
-    docker build -t $taskImage -f (Join-Path $taskDirectory 'Dockerfile') $taskRepository
+    python (Join-Path $taskRepository 'docker_scripts/common_training/docker_guard.py') --dockerfile (Join-Path $taskDirectory 'Dockerfile') --context $taskRepository --tag $taskImage
     if ($LASTEXITCODE -ne 0) { throw 'Image build failed' }
 }
 $mount = "${taskDirectory}:/workspace"

@@ -5,14 +5,15 @@ import html
 import json
 from pathlib import Path
 
-import editdistance
 import torch
 from PIL import Image
 from tqdm import tqdm
 from transformers import AutoProcessor
 from transformers.models.pp_ocrv6_small_rec.modeling_pp_ocrv6_small_rec import PPOCRV6SmallRecForTextRecognition
 
+# train_ppocrv6_rec makes common_training importable.
 from train_ppocrv6_rec import decode_ctc
+from common_training.metrics import box_iou, edit_distance
 
 
 DEFAULT_OUTPUT_DIR = Path("/workspace/outputs_paddleocr_line_rec")
@@ -38,18 +39,6 @@ def load_manifest(dataset_dir: Path) -> dict[str, dict]:
         item = json.loads(raw)
         manifest[item["single_line_image"]] = item
     return manifest
-
-
-def box_iou(a: list[float], b: list[float]) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
-    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
-    return inter / max(area_a + area_b - inter, 1e-6)
 
 
 def duplicate_pairs(lines: list[dict], threshold: float) -> int:
@@ -86,10 +75,10 @@ def main() -> int:
 
     rows = read_labels(dataset_dir, args.split)
     manifest = load_manifest(dataset_dir)
-    processor = AutoProcessor.from_pretrained(model_dir, trust_remote_code=True)
+    processor = AutoProcessor.from_pretrained(model_dir)
     processor.size = {"height": 48, "width": args.image_width}
     processor.pad_size = {"height": 48, "width": args.image_width}
-    model = PPOCRV6SmallRecForTextRecognition.from_pretrained(model_dir, trust_remote_code=True)
+    model = PPOCRV6SmallRecForTextRecognition.from_pretrained(model_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
     model.eval()
@@ -110,7 +99,7 @@ def main() -> int:
                 probabilities = model(pixel_values=pixel_values).last_hidden_state
             predictions = decode_ctc(probabilities, list(processor.character_list), blank_penalty=args.blank_penalty)
             for (rel_path, reference), prediction in zip(batch_rows, predictions):
-                distance = editdistance.eval(prediction, reference)
+                distance = edit_distance(prediction, reference)
                 cer = distance / max(len(reference), 1)
                 total_distance += distance
                 total_chars += len(reference)

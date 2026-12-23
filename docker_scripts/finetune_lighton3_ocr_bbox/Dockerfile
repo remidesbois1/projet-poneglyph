@@ -3,8 +3,9 @@ FROM ${TRAINING_BASE}
 WORKDIR /app/finetune_lighton3_ocr_bbox
 COPY docker_scripts/finetune_lighton3_ocr_bbox/requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
 COPY docker_scripts/finetune_lighton3_ocr_bbox/*.py ./
-COPY docker_scripts/finetune_lighton_ocr_bbox/training_monitor.py /app/finetune_lighton_ocr_bbox/training_monitor.py
 COPY docker_scripts/finetune_surya_ocr_bbox/export_dataset.py /app/finetune_surya_ocr_bbox/export_dataset.py
 COPY docker_scripts/common_training /app/common_training
 COPY packages/shared/src/llm-prompts.json /app/packages/shared/src/llm-prompts.json
@@ -19,6 +20,5 @@ ENV TRITON_CACHE_DIR=/workspace/hf-cache/triton
 ENV TORCHINDUCTOR_CACHE_DIR=/workspace/hf-cache/torchinductor
 ENV CUDA_MODULE_LOADING=LAZY
 ENV TRACKIO_DIR=/workspace/trackio
-ENV LIGHTON_BBOX_RICH=0
 ENTRYPOINT ["python", "-u"]
 CMD ["train.py", "--dataset", "/workspace/dataset", "--output", "/workspace/outputs/rtx5090-20261011"]

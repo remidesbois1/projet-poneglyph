@@ -9,7 +9,6 @@ import shutil
 import sys
 import time
 import unicodedata
-import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
@@ -46,7 +45,12 @@ if hasattr(torch, "compile"):
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent))
+from common_training.artifacts import source_revision, write_json
+from common_training.metrics import BUBBLE_PROTOCOL, bubble_metrics
+from common_training.pins import pinned_revision
 from common_training.prompts import get_prompt
+from common_training.publish_guard import write_public_report
+from common_training.splits import load_manifest
 
 BASE_PATH = Path(os.getenv("LIGHTON_DATASET_DIR", str(SCRIPT_DIR / "lighton_dataset")))
 TRAIN_FILE = BASE_PATH / "train" / "metadata.jsonl"
@@ -54,6 +58,9 @@ VAL_FILE = BASE_PATH / "val" / "metadata.jsonl"
 TEST_FILE = BASE_PATH / "test" / "metadata.jsonl"
 
 MODEL_ID = os.getenv("LIGHTON_MODEL_ID", "lightonai/LightOnOCR-2-1B-base")
+# The release to beat, scored on the same validation pages as the candidate.
+BASELINE_MODEL_ID = "Remidesbois/poneglyph-lightonocr2-1b-bubble-fr"
+BASELINE_MODEL_REVISION = "3d5181ce138e7d92132a741f1e54c3a9e602e129"
 OUTPUT_DIR = Path(os.getenv("LIGHTON_OUTPUT_DIR", str(SCRIPT_DIR / "outputs_lighton_manga")))
 FINAL_DIR = OUTPUT_DIR / "final_lora_merged"
 CANDIDATE_DIR = OUTPUT_DIR / "candidate_lora_merged"
@@ -69,12 +76,6 @@ RANDOM_SEED = int(os.getenv("LIGHTON_RANDOM_SEED", "42"))
 IMAGE_LONGEST_EDGE = int(os.getenv("LIGHTON_IMAGE_LONGEST_EDGE", "700"))
 MAX_SEQUENCE_LENGTH = int(os.getenv("LIGHTON_MAX_SEQUENCE_LENGTH", "512"))
 GENERATION_BATCH_SIZE = int(os.getenv("LIGHTON_GENERATION_BATCH", "16"))
-BASELINE_URL = os.getenv(
-    "LIGHTON_BASELINE_BENCHMARK_URL",
-    "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-bubble-fr/resolve/main/benchmark_test.json",
-)
-PUBLISHED_CER = float(os.getenv("LIGHTON_PUBLISHED_CER", "0.0042395336512983575"))
-PUBLISHED_EXACT_MATCH = float(os.getenv("LIGHTON_PUBLISHED_EXACT_MATCH", "0.925531914893617"))
 
 
 def env_bool(name, default=False):
@@ -539,6 +540,8 @@ def run_generation_benchmark(
 
     metrics = compute_text_metrics(samples)
     metrics["strict"] = compute_text_metrics(samples, "strict_prediction")
+    # The only score comparable with the other bubble models.
+    metrics[BUBBLE_PROTOCOL] = bubble_metrics(samples, "raw_prediction")
     metrics["generation_seconds"] = generation_seconds
     metrics["samples_per_second"] = len(samples) / max(generation_seconds, 1e-9)
     ranked = sorted(samples, key=lambda sample: sample["cer"], reverse=True)
@@ -667,26 +670,6 @@ def find_best_checkpoint(output_dir):
     return checkpoints[-1] if checkpoints else None
 
 
-def load_json_url_or_path(value):
-    if not value:
-        return None
-    candidate = Path(value)
-    if candidate.exists():
-        with open(candidate, "r", encoding="utf-8") as handle:
-            return json.load(handle)
-    with urllib.request.urlopen(value, timeout=60) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-
-def load_baseline_benchmark():
-    value = os.getenv("LIGHTON_BASELINE_BENCHMARK") or BASELINE_URL
-    try:
-        return load_json_url_or_path(value), value
-    except Exception as exc:
-        print(f"Baseline benchmark unavailable: {exc}", flush=True)
-        return None, value
-
-
 def paired_page_bootstrap(current_samples, baseline_samples, iterations=2000):
     current_by_id = {str(item.get("id")): item for item in current_samples if item.get("id")}
     baseline_by_id = {str(item.get("id")): item for item in baseline_samples if item.get("id")}
@@ -733,44 +716,23 @@ def paired_page_bootstrap(current_samples, baseline_samples, iterations=2000):
     }
 
 
-def compare_with_baseline(samples):
-    payload, source = load_baseline_benchmark()
-    if not payload:
-        return {"available": False, "source": source}
-    baseline_samples = payload.get("samples") or []
-    bootstrap = paired_page_bootstrap(samples, baseline_samples)
-    baseline_by_id = {str(item.get("id")): item for item in baseline_samples if item.get("id")}
-    aligned = []
-    for sample in samples:
-        baseline = baseline_by_id.get(str(sample.get("id")))
-        if not baseline:
-            continue
-        aligned.append(
-            {
-                "reference": sample["reference"],
-                "prediction": postprocess_prediction(
-                    str(baseline.get("raw_prediction") or baseline.get("prediction", ""))
-                ),
-                "raw_prediction": str(
-                    baseline.get("raw_prediction") or baseline.get("prediction", "")
-                ),
-            }
-        )
+def compare_with_baseline(samples, baseline_samples):
+    baseline_by_id = {str(item["id"]): item for item in baseline_samples}
+    aligned = [baseline_by_id[str(sample["id"])] for sample in samples if str(sample["id"]) in baseline_by_id]
     return {
-        "available": bool(aligned),
-        "source": source,
-        "published_metrics": payload.get("metrics") or {},
-        "aligned_metrics": compute_text_metrics(aligned) if aligned else {},
-        "bootstrap": bootstrap,
+        "baseline_model": f"{BASELINE_MODEL_ID}@{BASELINE_MODEL_REVISION}",
+        "aligned_metrics": compute_text_metrics(aligned, "strict_prediction"),
+        "bootstrap": paired_page_bootstrap(samples, baseline_samples),
     }
 
 
 def quality_gate(metrics, comparison, training_seconds=None):
+    """Decide the release on validation only; the test score is reported, never used."""
     strict = metrics.get("strict") or {}
+    baseline = comparison["aligned_metrics"]
     cer = float(strict.get("cer", 1.0))
     exact = float(strict.get("exact_match", 0.0))
     bootstrap = comparison.get("bootstrap") or {}
-    required_shared = int(os.getenv("LIGHTON_REQUIRED_BASELINE_SAMPLES", "1128"))
     baseline_seconds = float(os.getenv("LIGHTON_BASELINE_TRAIN_SECONDS", "0") or 0)
     speed_source = "LIGHTON_BASELINE_TRAIN_SECONDS" if baseline_seconds > 0 else None
     comparison_path = OUTPUT_DIR / "3090_comparison.json"
@@ -786,10 +748,9 @@ def quality_gate(metrics, comparison, training_seconds=None):
         except Exception:
             baseline_seconds = 0
     quality_pass = (
-        cer < PUBLISHED_CER
-        and exact >= PUBLISHED_EXACT_MATCH
-        and comparison.get("available", False)
-        and bootstrap.get("shared_sample_count", 0) >= required_shared
+        cer < baseline["cer"]
+        and exact >= baseline["exact_match"]
+        and bootstrap.get("shared_sample_count", 0) == metrics["sample_count"]
         and bootstrap.get("statistically_better", False)
     )
     speed_pass = (
@@ -801,53 +762,93 @@ def quality_gate(metrics, comparison, training_seconds=None):
         speed_pass = True
         speed_source = "explicit missing-baseline override"
     return {
+        "split": "val",
+        "baseline_model": comparison["baseline_model"],
         "release_ready": quality_pass and speed_pass,
         "quality_pass": quality_pass,
         "speed_pass": speed_pass,
         "strict_cer": cer,
-        "required_cer_below": PUBLISHED_CER,
+        "required_cer_below": baseline["cer"],
         "strict_exact_match": exact,
-        "required_exact_match_at_least": PUBLISHED_EXACT_MATCH,
+        "required_exact_match_at_least": baseline["exact_match"],
         "training_seconds": training_seconds,
         "baseline_training_seconds": baseline_seconds or None,
         "speed_evidence_source": speed_source,
         "bootstrap": bootstrap,
-        "required_shared_baseline_samples": required_shared,
     }
 
 
-def save_benchmark(path, metrics, samples, training_seconds=None):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    comparison = compare_with_baseline(samples)
-    gate = quality_gate(metrics, comparison, training_seconds=training_seconds)
-    ranked = sorted(samples, key=lambda sample: sample.get("strict_cer", 0), reverse=True)
-    payload = {
-        "model_id": MODEL_ID,
-        "prompt": USER_PROMPT,
-        "image_longest_edge": IMAGE_LONGEST_EDGE,
-        "max_new_tokens": MAX_NEW_TOKENS,
-        "metrics": metrics,
-        "slice_metrics": compute_slice_metrics(samples),
-        "baseline_comparison": comparison,
-        "quality_gate": gate,
-        "top_20_worst_errors": ranked[:20],
-        "samples": samples,
-    }
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-    with open(path.parent / "quality_gate.json", "w", encoding="utf-8") as f:
-        json.dump(gate, f, ensure_ascii=False, indent=2)
-    with open(OUTPUT_DIR / "last_quality_gate.json", "w", encoding="utf-8") as f:
-        json.dump(gate, f, ensure_ascii=False, indent=2)
-    print(f"Benchmark saved to {path}", flush=True)
+def save_benchmark(directory, split, metrics, samples):
+    """Texts stay in OUTPUT_DIR; the model folder only receives aggregates."""
+    private = write_json(
+        OUTPUT_DIR / "private_benchmarks" / f"{split}.json",
+        {
+            "model_id": MODEL_ID,
+            "model_revision": pinned_revision(MODEL_ID),
+            "split": split,
+            "prompt": USER_PROMPT,
+            "image_longest_edge": IMAGE_LONGEST_EDGE,
+            "max_new_tokens": MAX_NEW_TOKENS,
+            "metrics": metrics,
+            "slice_metrics": compute_slice_metrics(samples),
+            "samples": samples,
+        },
+    )
+    path = write_public_report(private, Path(directory) / f"benchmark_{split}.json")
+    print(f"Benchmark saved to {path}; texts kept in {private}", flush=True)
+
+
+def save_gate(directory, gate):
+    write_json(Path(directory) / "quality_gate.json", gate)
+    write_json(OUTPUT_DIR / "last_quality_gate.json", gate)
     print(f"Release quality gate: {'PASS' if gate['release_ready'] else 'FAIL'}", flush=True)
-    return gate
+
+
+def benchmark_baseline(val_dataset, dtype):
+    """Generate the current release's validation answers, once per output directory."""
+    cache = OUTPUT_DIR / "private_benchmarks" / "baseline_val.json"
+    expected = sorted(str(entry_id) for entry_id in val_dataset["id"])
+    if cache.exists():
+        payload = json.loads(cache.read_text(encoding="utf-8"))
+        same_model = payload["revision"] == BASELINE_MODEL_REVISION
+        if same_model and sorted(str(sample["id"]) for sample in payload["samples"]) == expected:
+            return payload["samples"]
+    model, processor = load_merged_model(BASELINE_MODEL_ID, dtype, revision=BASELINE_MODEL_REVISION)
+    _, samples = run_generation_benchmark(model, processor, val_dataset, split_name="val", title="BASELINE VALIDATION")
+    write_json(cache, {"revision": BASELINE_MODEL_REVISION, "samples": samples})
+    return samples
+
+
+def load_merged_model(model_path, dtype, revision=None):
+    kwargs = {"torch_dtype": dtype, "attn_implementation": "sdpa", "revision": revision}
+    if torch.cuda.is_available():
+        kwargs["device_map"] = {"": "cuda:0"}
+    model = LightOnOcrForConditionalGeneration.from_pretrained(model_path, **kwargs).eval()
+    processor = LightOnOcrProcessor.from_pretrained(model_path, revision=revision)
+    processor.image_processor.default_to_square = False
+    processor.image_processor.size = {"longest_edge": IMAGE_LONGEST_EDGE}
+    processor.tokenizer.padding_side = "left"
+    return model, processor
+
+
+def save_recipe(directory, profile):
+    """Everything needed to retrain this model from Git."""
+    write_json(
+        Path(directory) / "training_recipe.json",
+        {
+            "source_revision": source_revision(),
+            "base_model": MODEL_ID,
+            "base_revision": pinned_revision(MODEL_ID),
+            "shared_split_sha256": load_manifest()["sha256"],
+            "settings": {key: value for key, value in sorted(os.environ.items()) if key.startswith("LIGHTON_")},
+            "profile": profile,
+        },
+    )
 
 
 def configure_processor():
     print(f"Loading processor for {MODEL_ID}...", flush=True)
-    processor = LightOnOcrProcessor.from_pretrained(MODEL_ID)
+    processor = LightOnOcrProcessor.from_pretrained(MODEL_ID, revision=pinned_revision(MODEL_ID))
     processor.image_processor.default_to_square = False
     processor.image_processor.size = {"longest_edge": IMAGE_LONGEST_EDGE}
     processor.tokenizer.padding_side = "left"
@@ -880,7 +881,7 @@ def load_base_model(dtype):
     if device == "cuda":
         kwargs["device_map"] = {"": "cuda:0"}
 
-    model = LightOnOcrForConditionalGeneration.from_pretrained(MODEL_ID, **kwargs)
+    model = LightOnOcrForConditionalGeneration.from_pretrained(MODEL_ID, revision=pinned_revision(MODEL_ID), **kwargs)
     if device != "cuda":
         model.to(device)
 
@@ -1393,17 +1394,7 @@ def main():
         if args.profile_resolutions and not Path(model_path).exists():
             model_path = MODEL_ID
         print(f"Loading merged model for benchmark: {model_path}", flush=True)
-        model_kwargs = {"torch_dtype": dtype, "attn_implementation": "sdpa"}
-        if torch.cuda.is_available():
-            model_kwargs["device_map"] = {"": "cuda:0"}
-        model = LightOnOcrForConditionalGeneration.from_pretrained(
-            model_path,
-            **model_kwargs,
-        ).eval()
-        processor = LightOnOcrProcessor.from_pretrained(model_path)
-        processor.image_processor.default_to_square = False
-        processor.image_processor.size = {"longest_edge": IMAGE_LONGEST_EDGE}
-        processor.tokenizer.padding_side = "left"
+        model, processor = load_merged_model(model_path, dtype, revision=pinned_revision(model_path))
         if args.profile_resolutions:
             val_dataset = prepare_dataset(VAL_FILE, "val")
             profile_resolutions(model, processor, val_dataset)
@@ -1419,8 +1410,7 @@ def main():
             title="FINAL TEST BENCHMARK",
             worst_count=10,
         )
-        output_path = Path(model_path) / "benchmark_test.json" if Path(model_path).is_dir() else OUTPUT_DIR / "benchmark_test.json"
-        save_benchmark(output_path, metrics, samples)
+        save_benchmark(model_path if Path(model_path).is_dir() else OUTPUT_DIR, "test", metrics, samples)
         return
 
     processor = configure_processor()
@@ -1545,31 +1535,28 @@ def main():
     print(f"Candidate model saved to: {CANDIDATE_DIR}", flush=True)
 
     if not args.merge_only:
-        print("Running final prompt-only benchmark on held-out test split...", flush=True)
-        max_samples = FINAL_TEST_MAX_SAMPLES or None
         benchmark_started = time.perf_counter()
-        metrics, samples = run_generation_benchmark(
-            merged_model,
-            processor,
-            test_dataset,
-            split_name="test",
-            max_samples=max_samples,
-            title="FINAL TEST BENCHMARK",
-            worst_count=10,
+        val_metrics, val_samples = run_generation_benchmark(
+            merged_model, processor, val_dataset, split_name="val", title="RELEASE GATE", worst_count=10,
         )
+        save_benchmark(CANDIDATE_DIR, "val", val_metrics, val_samples)
+        # Reported whatever the decision: choosing a run on this score would tune it to the test.
+        test_metrics, test_samples = run_generation_benchmark(
+            merged_model, processor, test_dataset, split_name="test", max_samples=FINAL_TEST_MAX_SAMPLES or None,
+            title="FINAL TEST BENCHMARK", worst_count=10,
+        )
+        save_benchmark(CANDIDATE_DIR, "test", test_metrics, test_samples)
         timing["benchmark_seconds"] = time.perf_counter() - benchmark_started
         timing["training_seconds"] = timing.get("main_sft_seconds", 0) + (
             timing.get("hard_example", {}).get("mining_seconds", 0)
             + timing.get("hard_example", {}).get("post_sft_seconds", 0)
         )
         timing["total_seconds"] = time.time() - timing["started_at_unix"]
-        gate = save_benchmark(
-            CANDIDATE_DIR / "benchmark_test.json",
-            metrics,
-            samples,
-            training_seconds=timing["training_seconds"],
-        )
+        comparison = compare_with_baseline(val_samples, benchmark_baseline(val_dataset, dtype))
+        gate = quality_gate(val_metrics, comparison, training_seconds=timing["training_seconds"])
+        save_gate(CANDIDATE_DIR, gate)
         profile.update(timing)
+        save_recipe(CANDIDATE_DIR, profile)
         profile["quality_gate"] = gate
         save_profile(profile)
         if gate["release_ready"]:

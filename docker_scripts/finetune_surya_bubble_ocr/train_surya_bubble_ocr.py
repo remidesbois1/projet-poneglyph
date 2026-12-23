@@ -9,6 +9,7 @@ import multiprocessing
 import os
 import random
 import re
+import sys
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -36,16 +37,17 @@ from training_monitor import TrainingMonitorCallback, atomic_json, write_final_r
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
-import sys
 sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
-from common_training.prompts import get_prompt
+from common_training.metrics import BUBBLE_PROTOCOL, bubble_metrics  # noqa: E402
+from common_training.pins import pinned_revision  # noqa: E402
+from common_training.prompts import get_prompt  # noqa: E402
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
 load_dotenv(PROJECT_ROOT / ".env")
 
 MODEL_ID = os.getenv("SURYA_MODEL_ID", "datalab-to/surya-ocr-2")
-MODEL_REVISION = os.getenv("SURYA_MODEL_REVISION", "").strip() or None
+MODEL_REVISION = pinned_revision(MODEL_ID, os.getenv("SURYA_MODEL_REVISION", "").strip() or None)
 WEIGHT_DTYPE = os.getenv("SURYA_WEIGHT_DTYPE", "bfloat16").strip().lower()
 if WEIGHT_DTYPE not in {"bfloat16", "float32"}:
     raise ValueError("SURYA_WEIGHT_DTYPE must be bfloat16 or float32.")
@@ -1184,6 +1186,7 @@ def save_benchmark(path, metrics, samples):
             "strip_outer_quote_pair": True,
         },
         "metrics": metrics,
+        BUBBLE_PROTOCOL: bubble_metrics(samples),
         "slice_metrics": compute_slice_metrics(samples),
         "top_20_worst_errors": ranked[:20],
         "samples": samples,
@@ -1195,7 +1198,7 @@ def save_benchmark(path, metrics, samples):
 
 def configure_processor(model_id_or_path=MODEL_ID):
     print(f"Loading processor: {model_id_or_path}", flush=True)
-    kwargs = {"trust_remote_code": True}
+    kwargs = {}
     if MODEL_REVISION and str(model_id_or_path) == MODEL_ID:
         kwargs["revision"] = MODEL_REVISION
     processor = AutoProcessor.from_pretrained(model_id_or_path, **kwargs)
@@ -1283,7 +1286,6 @@ def load_model(model_id_or_path=MODEL_ID):
     print(f"Loading model: {model_id_or_path} ({dtype}, device={device})", flush=True)
     kwargs = {
         "dtype": dtype,
-        "trust_remote_code": True,
         "low_cpu_mem_usage": True,
     }
     if MODEL_REVISION and str(model_id_or_path) == MODEL_ID:

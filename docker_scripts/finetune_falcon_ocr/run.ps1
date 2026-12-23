@@ -24,7 +24,9 @@ if (-not $SkipBuild) {
         & docker pull $baseImage
         if ($LASTEXITCODE -ne 0) { throw 'Échec du téléchargement de la base CUDA.' }
     }
-    & docker build --tag $Image $PSScriptRoot
+    $repository = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+    & python (Join-Path $PSScriptRoot '../common_training/docker_guard.py') `
+        --dockerfile (Join-Path $PSScriptRoot 'Dockerfile') --context $repository --tag $Image
     if ($LASTEXITCODE -ne 0) { throw 'Échec de construction Docker.' }
 }
 $datasetPath = Join-Path $PSScriptRoot 'dataset'

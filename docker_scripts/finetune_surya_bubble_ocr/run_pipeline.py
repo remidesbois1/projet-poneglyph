@@ -1,5 +1,4 @@
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -24,8 +23,9 @@ load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
 load_dotenv(PROJECT_ROOT / ".env")
 
 from common_training.artifacts import standard_pipeline_summary, write_json
-from common_training.env import env_bool, training_job_id, training_provider
+from common_training.env import env_bool, step_environment, training_job_id, training_provider
 from common_training.provider import provider_from_env
+from common_training.publish_guard import publish_folder, write_public_report
 
 DEFAULT_HF_REPO = "Remidesbois/poneglyph-surya-ocr2-bubble-fr"
 
@@ -66,7 +66,7 @@ def run_step(label, script, *args):
     print(label, flush=True)
     result = subprocess.run(
         [sys.executable, "-u", script, *args],
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        env={**step_environment(script), "PYTHONUNBUFFERED": "1"},
     )
     if result.returncode != 0:
         print(f"{script} failed with exit code {result.returncode}.", flush=True)
@@ -248,18 +248,12 @@ def maybe_upload_to_hf():
 
     api = HfApi(token=token)
     api.create_repo(repo_id=repo_id, exist_ok=True, private=env_bool("HF_PRIVATE", False))
-    upload_workers = int(os.getenv("SURYA_HF_UPLOAD_WORKERS", "4"))
-    print(
-        f"Uploading final model to Hugging Face with the resumable large-folder "
-        f"uploader: {repo_id} ({upload_workers} workers)",
-        flush=True,
-    )
-    api.upload_large_folder(
-        folder_path=str(final_model_dir()),
-        repo_id=repo_id,
-        repo_type="model",
-        num_workers=upload_workers,
-        print_report=True,
+    print(f"Uploading final model to Hugging Face: {repo_id}", flush=True)
+    # The full benchmark holds the corpus texts: only its aggregates are published.
+    write_public_report(final_model_dir() / "benchmark_test.json", final_model_dir() / "benchmark_public.json")
+    publish_folder(
+        api, final_model_dir(), repo_id, "Upload Surya OCR 2 Poneglyph bubble fine-tuned model",
+        extra=("benchmark_public.json",),
     )
     print("Hugging Face upload complete.", flush=True)
 

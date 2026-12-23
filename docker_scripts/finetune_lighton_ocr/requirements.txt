@@ -6,18 +6,15 @@ datasets
 jiwer
 python-Levenshtein
 pillow
-pypdfium2
-bitsandbytes
 peft==0.18.1
 accelerate
 python-dotenv
 supabase
 tqdm
-scikit-learn
 scipy
-matplotlib
-pandas
 sentencepiece
 tiktoken
 pillow-avif-plugin
 
+boto3
+requests

@@ -5,7 +5,9 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+# prepare_line_rec_dataset also makes common_training importable.
 from prepare_line_rec_dataset import DEFAULT_DETECTOR, DEFAULT_OUTPUT_DIR, DEFAULT_SOURCE_DIR, export_dataset
+from common_training.env import training_environment
 
 
 os.environ["PYTHONUNBUFFERED"] = "1"
@@ -17,7 +19,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 def run_command(command: list[str], allow_blocked: bool = False) -> int:
     print("", flush=True)
     print(" ".join(command), flush=True)
-    result = subprocess.run(command, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    result = subprocess.run(command, env={**training_environment(), "PYTHONUNBUFFERED": "1"})
     if result.returncode == 2 and allow_blocked:
         return result.returncode
     if result.returncode != 0:
@@ -74,9 +76,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--retry-conf-when-no-lines", type=float, default=float(os.getenv("PPOCR_RETRY_CONF_WHEN_NO_LINES", "0.0")))
     parser.add_argument("--fallback-whole-bubble-when-no-lines", action="store_true")
     parser.add_argument("--clean", action="store_true")
-    parser.add_argument("--val-size", type=float, default=float(os.getenv("PPOCR_VAL_SIZE", "0.15")))
-    parser.add_argument("--test-size", type=float, default=float(os.getenv("PPOCR_TEST_SIZE", "0.15")))
-    parser.add_argument("--seed", type=int, default=int(os.getenv("PPOCR_RANDOM_SEED", "42")))
     parser.add_argument("--min-text-len", type=int, default=int(os.getenv("PPOCR_MIN_TEXT_LENGTH", "1")))
     parser.add_argument("--bubble-crop-pad", type=int, default=int(os.getenv("PPOCR_BUBBLE_CROP_PAD_PX", "0")))
     parser.add_argument("--supabase-page-size", type=int, default=int(os.getenv("PPOCR_SUPABASE_PAGE_SIZE", "1000")))
@@ -113,9 +112,6 @@ def main() -> int:
             fallback_whole_bubble_when_no_lines=args.fallback_whole_bubble_when_no_lines,
             val_ratio=0.1,
             clean=args.clean,
-            val_size=args.val_size,
-            test_size=args.test_size,
-            seed=args.seed,
             min_text_len=args.min_text_len,
             bubble_crop_pad=args.bubble_crop_pad,
             supabase_page_size=args.supabase_page_size,

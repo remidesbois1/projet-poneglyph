@@ -609,7 +609,7 @@ def run_training(config, splits, fingerprint, smoke_only=False):
             engine, splits["test"], "Test complet · checkpoint sélectionné"
         )
         test = write_benchmark(
-            release / "benchmark_test.json",
+            config.output / "benchmark_test.json",
             samples,
             "evaluated checkpoint; never the all-data refit",
             elapsed,
@@ -622,7 +622,7 @@ def run_training(config, splits, fingerprint, smoke_only=False):
             engine, splits["test"], "Test complet · Falcon de base"
         )
         baseline = write_benchmark(
-            release / "benchmark_base_test.json",
+            config.output / "benchmark_base_test.json",
             samples,
             "tiiuae/Falcon-OCR (base)",
             elapsed,

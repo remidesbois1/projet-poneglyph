@@ -1,20 +1,14 @@
-import io
 import hashlib
 import json
 import os
 import re
 import shutil
 import sys
-import threading
-import urllib.request
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 from PIL import Image
-from sklearn.model_selection import train_test_split
 from supabase import Client, create_client
 from tqdm import tqdm
 
@@ -29,6 +23,10 @@ except ImportError:
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
+sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
+from common_training.bubbles import fetch_validated_bubbles, page_tomes, provenance_counts, source_view  # noqa: E402
+from common_training.page_images import download_pages  # noqa: E402
+from common_training.splits import historical_split, load_manifest, tome_split, verify_split_integrity  # noqa: E402
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
@@ -39,9 +37,6 @@ SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 
 OUTPUT_DIR = Path(os.getenv("LIGHTON_DATASET_DIR", str(SCRIPT_DIR / "lighton_dataset")))
 STATUS_VALUE = os.getenv("LIGHTON_STATUS_VALUE", "Valid\u00e9")
-VAL_SIZE = float(os.getenv("LIGHTON_VAL_SIZE", "0.15"))
-TEST_SIZE = float(os.getenv("LIGHTON_TEST_SIZE", "0.15"))
-RANDOM_SEED = int(os.getenv("LIGHTON_RANDOM_SEED", "42"))
 MIN_TEXT_LENGTH = int(os.getenv("LIGHTON_MIN_TEXT_LENGTH", "2"))
 DOWNLOAD_WORKERS = int(os.getenv("LIGHTON_DOWNLOAD_WORKERS", "16"))
 SUPABASE_PAGE_SIZE = int(os.getenv("LIGHTON_SUPABASE_PAGE_SIZE", "1000"))
@@ -54,10 +49,6 @@ CLEAN_DATASET = os.getenv("LIGHTON_CLEAN_DATASET", "0").lower() not in {
     "",
 }
 SPLIT_MANIFEST = OUTPUT_DIR / "split_manifest.json"
-BASELINE_BENCHMARK = os.getenv(
-    "LIGHTON_BASELINE_BENCHMARK",
-    "https://huggingface.co/Remidesbois/poneglyph-lightonocr2-1b-bubble-fr/resolve/main/benchmark_test.json",
-)
 NEAR_DUPLICATE_DISTANCE = int(os.getenv("LIGHTON_NEAR_DUPLICATE_DISTANCE", "4"))
 
 
@@ -105,33 +96,6 @@ class DuplicateIndex:
         self.hashes.append((perceptual_hash, payload))
 
 
-def stable_bucket(value):
-    digest = hashlib.sha256(f"{RANDOM_SEED}:{value}".encode("utf-8")).digest()
-    return int.from_bytes(digest[:8], "big") / 2**64
-
-
-def baseline_split_ids():
-    try:
-        path = Path(BASELINE_BENCHMARK)
-        if path.exists():
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        else:
-            with urllib.request.urlopen(BASELINE_BENCHMARK, timeout=60) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        samples = payload.get("samples", [])
-        return {
-            "page_ids": sorted(
-                {str(sample["page_id"]) for sample in samples if sample.get("page_id")}
-            ),
-            "sample_ids": sorted(
-                {str(sample["id"]) for sample in samples if sample.get("id")}
-            ),
-        }
-    except Exception as exc:
-        print(f"Could not load published benchmark split: {exc}", flush=True)
-        return {"page_ids": [], "sample_ids": []}
-
-
 def process_bubble_image(page_image, x, y, w, h):
     img_w, img_h = page_image.size
     x1 = max(0, min(img_w, int(round(x))))
@@ -143,35 +107,6 @@ def process_bubble_image(page_image, x, y, w, h):
         return None
 
     return page_image.crop((x1, y1, x2, y2))
-
-
-def fetch_all_bubbles(supabase: Client):
-    print("Fetching validated bubbles from Supabase...", flush=True)
-    bubbles = []
-    offset = 0
-
-    while True:
-        response = (
-            supabase.table("ocr_training_bubbles")
-            .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
-            .eq("statut", STATUS_VALUE)
-            .range(offset, offset + SUPABASE_PAGE_SIZE - 1)
-            .execute()
-        )
-
-        batch = response.data
-        if not batch:
-            break
-
-        bubbles.extend(batch)
-        print(f"  -> {len(bubbles)} fetched so far...", flush=True)
-
-        if len(batch) < SUPABASE_PAGE_SIZE:
-            break
-        offset += SUPABASE_PAGE_SIZE
-
-    print(f"Total: {len(bubbles)} validated bubbles.", flush=True)
-    return bubbles
 
 
 def build_page_groups(bubbles):
@@ -212,126 +147,45 @@ def build_page_groups(bubbles):
     return pages
 
 
-def split_pages(page_ids):
-    if VAL_SIZE <= 0 or TEST_SIZE <= 0 or VAL_SIZE + TEST_SIZE >= 1:
-        raise ValueError("LIGHTON_VAL_SIZE and LIGHTON_TEST_SIZE must be > 0 and sum to < 1.")
+def split_pages(tomes):
+    """Keep the published test; other pages follow the shared per-tome split.
 
-    by_string = {str(page_id): page_id for page_id in page_ids}
-    existing = None
+    A page held out by the shared manifest is dropped rather than trained on: another
+    model may be scored on it.
+    """
+    pages = {str(page_id): page_id for page_id in tomes}
     if SPLIT_MANIFEST.exists():
-        existing = json.loads(SPLIT_MANIFEST.read_text(encoding="utf-8"))
+        previous = json.loads(SPLIT_MANIFEST.read_text(encoding="utf-8"))
+        test_sample_ids = previous.get("test_sample_ids", [])
+        frozen = {str(page_id): name for name, ids in previous["splits"].items() for page_id in ids}
         print(f"Reusing frozen split manifest: {SPLIT_MANIFEST}", flush=True)
-
-    assigned = {}
-    published = {"page_ids": [], "sample_ids": []}
-    if existing:
-        for split_name in ("train", "val", "test"):
-            for page_id in existing.get("splits", {}).get(split_name, []):
-                if str(page_id) in by_string:
-                    assigned[str(page_id)] = split_name
-        if not existing.get("test_sample_ids"):
-            published = baseline_split_ids()
     else:
-        published = baseline_split_ids()
-        published_test = set(published["page_ids"])
-        matched_test = published_test & set(by_string)
-        if matched_test:
-            print(
-                f"Freezing {len(matched_test)} published benchmark pages as test.",
-                flush=True,
-            )
-            assigned.update({page_id: "test" for page_id in matched_test})
+        published = historical_split("lighton-bubble")
+        test_sample_ids = [str(sample_id) for sample_id in published["test_sample_ids"]]
+        frozen = {str(page_id): "test" for page_id in published["test"]}
+        if not set(frozen) & set(pages):
+            raise RuntimeError("None of the published test pages were exported; refusing to invent another test split.")
+
+    shared = load_manifest()
+    splits = {"train": [], "val": [], "test": []}
+    held_out = []
+    for page_id in sorted(pages):
+        split = frozen.get(page_id) or tome_split(tomes[pages[page_id]], shared)
+        if page_id not in frozen and split not in {"train", "val"}:
+            held_out.append(page_id)
         else:
-            train_ids, holdout_ids = train_test_split(
-                list(by_string),
-                test_size=VAL_SIZE + TEST_SIZE,
-                random_state=RANDOM_SEED,
-                shuffle=True,
-            )
-            relative_test_size = TEST_SIZE / (VAL_SIZE + TEST_SIZE)
-            val_ids, test_ids = train_test_split(
-                holdout_ids,
-                test_size=relative_test_size,
-                random_state=RANDOM_SEED,
-                shuffle=True,
-            )
-            assigned.update({page_id: "train" for page_id in train_ids})
-            assigned.update({page_id: "val" for page_id in val_ids})
-            assigned.update({page_id: "test" for page_id in test_ids})
-
-    # New pages never alter or contaminate the frozen test. Their assignment is
-    # deterministic, so incremental exports keep identical train/val membership.
-    val_share = VAL_SIZE / max(1.0 - TEST_SIZE, 1e-9)
-    for page_id in sorted(set(by_string) - set(assigned)):
-        assigned[page_id] = "val" if stable_bucket(page_id) < val_share else "train"
-
-    splits = {
-        split_name: sorted(
-            [by_string[page_id] for page_id, assigned_split in assigned.items() if assigned_split == split_name],
-            key=str,
-        )
-        for split_name in ("train", "val", "test")
-    }
+            splits[split].append(pages[page_id])
     verify_split_integrity(splits)
     manifest = {
-        "version": 1,
-        "random_seed": RANDOM_SEED,
-        "baseline_benchmark": BASELINE_BENCHMARK,
-        "test_sample_ids": (
-            existing.get("test_sample_ids") or published.get("sample_ids", [])
-            if existing
-            else published.get("sample_ids", [])
-        ),
-        "splits": {
-            split_name: [str(page_id) for page_id in split_ids]
-            for split_name, split_ids in splits.items()
-        },
+        "version": 2,
+        "shared_manifest_sha256": shared["sha256"],
+        "test_sample_ids": test_sample_ids,
+        "held_out_page_ids": held_out,
+        "splits": {name: [str(page_id) for page_id in ids] for name, ids in splits.items()},
     }
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     SPLIT_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return splits
-
-
-def verify_split_integrity(splits):
-    seen = {}
-    leaks = []
-    for split_name, page_ids in splits.items():
-        for page_id in page_ids:
-            if page_id in seen:
-                leaks.append((page_id, seen[page_id], split_name))
-            seen[page_id] = split_name
-
-    if leaks:
-        details = ", ".join(f"page {pid}: {a}/{b}" for pid, a, b in leaks[:10])
-        raise RuntimeError(f"Page-level split leak detected: {details}")
-
-
-def download_pages(pages):
-    print(f"\nDownloading {len(pages)} unique pages in parallel...", flush=True)
-    page_cache = {}
-    page_cache_lock = threading.Lock()
-
-    def download_page(page_id, url):
-        try:
-            resp = requests.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
-            resp.raise_for_status()
-            with Image.open(io.BytesIO(resp.content)) as img:
-                page_img = img.convert("RGB")
-            with page_cache_lock:
-                page_cache[page_id] = page_img
-        except Exception as exc:
-            print(f"  Failed to download page {page_id}: {exc}", flush=True)
-
-    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as executor:
-        futures = [
-            executor.submit(download_page, page_id, pdata["url_image"])
-            for page_id, pdata in pages.items()
-        ]
-        for _ in tqdm(as_completed(futures), total=len(futures), desc="Downloading pages"):
-            pass
-
-    print(f"  -> {len(page_cache)} pages cached.", flush=True)
-    return page_cache
 
 
 def write_split(
@@ -369,10 +223,7 @@ def write_split(
                 skipped += 1
                 duplicate_stats["not_in_frozen_test"] += 1
                 continue
-            page_img = page_cache.get(bubble["id_page"])
-            if page_img is None:
-                skipped += 1
-                continue
+            page_img = page_cache[bubble["id_page"]]
 
             file_name = f"{bubble['id']}.png"
             img_path = img_dir / file_name
@@ -541,20 +392,21 @@ def main():
         SPLIT_MANIFEST.write_text(frozen_manifest, encoding="utf-8")
 
     supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-    bubbles = fetch_all_bubbles(supabase)
+    bubbles = fetch_validated_bubbles(supabase, STATUS_VALUE, SUPABASE_PAGE_SIZE)
     pages = build_page_groups(bubbles)
+    tomes = page_tomes(bubbles)
 
     if not pages:
-        print("Nothing to export.", flush=True)
-        return
+        raise RuntimeError("No valid bubble to export.")
 
-    splits = split_pages(list(pages.keys()))
+    splits = split_pages({page_id: tomes[str(page_id)] for page_id in pages})
     print("\nPage-level split:", flush=True)
     for split_name, page_ids in splits.items():
         n_bubbles = sum(len(pages[pid]["bubbles"]) for pid in page_ids)
         print(f"  {split_name}: {len(page_ids)} pages, {n_bubbles} bubbles", flush=True)
 
-    page_cache = download_pages(pages)
+    used_pages = {page_id: pages[page_id] for ids in splits.values() for page_id in ids}
+    page_cache = download_pages(used_pages, DOWNLOAD_WORKERS, REQUEST_TIMEOUT_SECONDS)
 
     stats = {}
     duplicate_index = DuplicateIndex(NEAR_DUPLICATE_DISTANCE)
@@ -582,11 +434,9 @@ def main():
 
     report = {
         "dataset_dir": str(OUTPUT_DIR),
-        "source_table": "ocr_training_bubbles", "legacy_provenance": "unknown",
+        "source_table": source_view(),
+        "transcription_provenance": provenance_counts(bubbles),
         "status_value": STATUS_VALUE,
-        "random_seed": RANDOM_SEED,
-        "val_size": VAL_SIZE,
-        "test_size": TEST_SIZE,
         "min_text_length": MIN_TEXT_LENGTH,
         "splits": {},
     }

@@ -1,18 +1,13 @@
-import io
 import json
 import os
 import re
 import shutil
 import sys
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
 
-import requests
 from dotenv import load_dotenv
 from PIL import Image, ImageOps
-from sklearn.model_selection import train_test_split
 from supabase import Client, create_client
 from tqdm import tqdm
 
@@ -27,9 +22,11 @@ except ImportError:
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
-import sys
 sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
-from common_training.prompts import get_prompt
+from common_training.bubbles import fetch_validated_bubbles, page_tomes, provenance_counts, source_view  # noqa: E402
+from common_training.page_images import download_pages  # noqa: E402
+from common_training.prompts import get_prompt  # noqa: E402
+from common_training.splits import load_manifest, split_pages, verify_split_integrity  # noqa: E402
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
@@ -44,9 +41,6 @@ OUTPUT_DIR = Path(
 STATUS_VALUE = os.getenv("SURYA_BBOX_STATUS_VALUE", "Valid\u00e9")
 TARGET_LONGEST_SIDE = int(os.getenv("SURYA_BBOX_TARGET_LONGEST_SIDE", "1540"))
 BBOX_NORM_SCALE = int(os.getenv("SURYA_BBOX_NORM_SCALE", "1000"))
-VAL_SIZE = float(os.getenv("SURYA_BBOX_VAL_SIZE", "0.15"))
-TEST_SIZE = float(os.getenv("SURYA_BBOX_TEST_SIZE", "0.15"))
-RANDOM_SEED = int(os.getenv("SURYA_BBOX_RANDOM_SEED", "42"))
 JPEG_QUALITY = int(os.getenv("SURYA_BBOX_JPEG_QUALITY", "95"))
 MIN_BUBBLES_PER_PAGE = int(os.getenv("SURYA_BBOX_MIN_BUBBLES_PER_PAGE", "1"))
 MIN_TEXT_LENGTH = int(os.getenv("SURYA_BBOX_MIN_TEXT_LENGTH", "1"))
@@ -88,100 +82,6 @@ def normalize_text(text) -> str:
     if text is None:
         return ""
     return re.sub(r"\s+", " ", str(text)).strip()
-
-
-def parse_r2_reference(reference: str, allowed_bucket: str):
-    """Validate the canonical private-page reference used by the backend."""
-    parts = urlsplit(reference)
-    if (
-        reference != reference.strip()
-        or parts.scheme != "r2"
-        or not allowed_bucket
-        or parts.netloc != allowed_bucket
-        or parts.query
-        or parts.fragment
-    ):
-        raise ValueError("Invalid or unconfigured private page bucket")
-
-    segments = parts.path.removeprefix("/").split("/")
-    decoded = [unquote(segment, errors="strict") for segment in segments]
-    for raw, value in zip(segments, decoded):
-        if (
-            not value
-            or value in {".", ".."}
-            or "/" in value
-            or "\\" in value
-            or any(ord(char) < 32 or ord(char) == 127 for char in value)
-            or quote(value, safe="~!*'()-._") != raw
-        ):
-            raise ValueError("Invalid private page object key")
-    return parts.netloc, "/".join(decoded)
-
-
-def create_r2_client():
-    """Create a clock-skew-aware S3 client for Cloudflare R2 private pages."""
-    required = (
-        "R2_ENDPOINT",
-        "R2_ACCESS_KEY_ID",
-        "R2_SECRET_ACCESS_KEY",
-        "R2_PAGES_BUCKET_NAME",
-    )
-    missing = [name for name in required if not os.getenv(name)]
-    if missing:
-        raise RuntimeError(
-            "Private page export requires: " + ", ".join(missing)
-        )
-
-    from datetime import datetime, timedelta, timezone
-    from email.utils import parsedate_to_datetime
-
-    import boto3
-    from botocore.auth import AUTH_TYPE_MAPS, SIGV4_TIMESTAMP, S3SigV4Auth
-    from botocore.config import Config as S3Config
-
-    clock_offset = timedelta()
-
-    class R2ClockAuth(S3SigV4Auth):
-        def _modify_request_before_signing(self, request):
-            request.context["timestamp"] = (
-                datetime.now(timezone.utc) + clock_offset
-            ).strftime(SIGV4_TIMESTAMP)
-            super()._modify_request_before_signing(request)
-
-    def clock_skew_retry(response=None, attempts=0, **_kwargs):
-        nonlocal clock_offset
-        parsed = response[1] if response else {}
-        if (
-            parsed.get("Error", {}).get("Code") == "RequestTimeTooSkewed"
-            and attempts < 3
-        ):
-            date = (
-                parsed.get("ResponseMetadata", {})
-                .get("HTTPHeaders", {})
-                .get("date")
-            )
-            if date:
-                clock_offset = parsedate_to_datetime(date) - datetime.now(timezone.utc)
-                return 0
-        return None
-
-    AUTH_TYPE_MAPS["poneglyph-r2-v4"] = R2ClockAuth
-    client = boto3.client(
-        "s3",
-        endpoint_url=os.environ["R2_ENDPOINT"],
-        region_name="auto",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-        config=S3Config(
-            signature_version="poneglyph-r2-v4",
-            retries={"max_attempts": 4, "mode": "standard"},
-            max_pool_connections=max(DOWNLOAD_WORKERS, 8),
-            connect_timeout=min(REQUEST_TIMEOUT_SECONDS, 30),
-            read_timeout=REQUEST_TIMEOUT_SECONDS,
-        ),
-    )
-    client.meta.events.register("needs-retry.s3.GetObject", clock_skew_retry)
-    return client
 
 
 def as_number(value):
@@ -247,30 +147,6 @@ def format_assistant_response(bubbles):
     )
 
 
-def fetch_all_bubbles(supabase: Client):
-    print("Fetching validated page bubbles from Supabase...", flush=True)
-    bubbles = []
-    offset = 0
-    while True:
-        response = (
-            supabase.table("ocr_training_bubbles")
-            .select("id, x, y, w, h, texte_propose, order, id_page, pages(url_image)")
-            .eq("statut", STATUS_VALUE)
-            .range(offset, offset + SUPABASE_PAGE_SIZE - 1)
-            .execute()
-        )
-        batch = response.data or []
-        if not batch:
-            break
-        bubbles.extend(batch)
-        print(f"  fetched {len(bubbles)} bubbles so far", flush=True)
-        if len(batch) < SUPABASE_PAGE_SIZE:
-            break
-        offset += SUPABASE_PAGE_SIZE
-    print(f"Total validated bubbles fetched: {len(bubbles)}", flush=True)
-    return bubbles
-
-
 def build_page_groups(bubbles):
     pages = defaultdict(lambda: {"url_image": None, "bubbles": []})
     skipped = defaultdict(int)
@@ -324,112 +200,6 @@ def build_page_groups(bubbles):
     return pages, dict(skipped)
 
 
-def verify_split_integrity(splits) -> None:
-    seen = {}
-    leaks = []
-    for split_name, page_ids in splits.items():
-        for page_id in page_ids:
-            previous = seen.get(page_id)
-            if previous and previous != split_name:
-                leaks.append((page_id, previous, split_name))
-            seen[page_id] = split_name
-    if leaks:
-        details = ", ".join(f"{page_id}: {a}/{b}" for page_id, a, b in leaks[:10])
-        raise RuntimeError(f"Page-level split leak detected: {details}")
-
-
-def split_pages(page_ids):
-    if VAL_SIZE <= 0 or TEST_SIZE <= 0 or VAL_SIZE + TEST_SIZE >= 1:
-        raise ValueError("SURYA_BBOX_VAL_SIZE and SURYA_BBOX_TEST_SIZE must be > 0 and sum to < 1.")
-    if len(page_ids) < 3:
-        raise ValueError("At least 3 distinct pages are required for train/val/test splits.")
-
-    train_ids, holdout_ids = train_test_split(
-        sorted(page_ids),
-        test_size=VAL_SIZE + TEST_SIZE,
-        random_state=RANDOM_SEED,
-        shuffle=True,
-    )
-    relative_test_size = TEST_SIZE / (VAL_SIZE + TEST_SIZE)
-    val_ids, test_ids = train_test_split(
-        holdout_ids,
-        test_size=relative_test_size,
-        random_state=RANDOM_SEED,
-        shuffle=True,
-    )
-    splits = {
-        "train": sorted(train_ids),
-        "val": sorted(val_ids),
-        "test": sorted(test_ids),
-    }
-    verify_split_integrity(splits)
-    return splits
-
-
-def download_pages(pages):
-    print(f"Downloading {len(pages)} unique source pages...", flush=True)
-    page_cache = {}
-    has_private_r2 = any(
-        str(data.get("url_image") or "").startswith("r2://")
-        for data in pages.values()
-    )
-    r2_client = create_r2_client() if has_private_r2 else None
-
-    def download_page(page_id, url):
-        if str(url).startswith("r2://"):
-            from botocore.exceptions import BotoCoreError, ClientError
-
-            bucket, key = parse_r2_reference(
-                str(url), os.environ["R2_PAGES_BUCKET_NAME"]
-            )
-            try:
-                response = r2_client.get_object(Bucket=bucket, Key=key)
-                with response["Body"] as body:
-                    content = body.read()
-            except (BotoCoreError, ClientError) as exc:
-                raise OSError(
-                    f"private R2 read failed ({type(exc).__name__})"
-                ) from None
-        else:
-            response = requests.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
-            response.raise_for_status()
-            content = response.content
-
-        try:
-            with Image.open(io.BytesIO(content)) as img:
-                page_img = ImageOps.exif_transpose(img).convert("RGB")
-        except (OSError, ValueError) as exc:
-            raise OSError(f"image decode failed ({type(exc).__name__})") from None
-        return page_id, page_img
-
-    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as executor:
-        futures = {
-            executor.submit(download_page, page_id, data["url_image"]): page_id
-            for page_id, data in pages.items()
-        }
-        failures = []
-        for future in tqdm(as_completed(futures), total=len(futures), desc="Downloading pages"):
-            page_id = futures[future]
-            try:
-                completed_page_id, image = future.result()
-                page_cache[completed_page_id] = image
-            except Exception as exc:
-                failures.append((page_id, str(exc)))
-
-    if failures:
-        print(f"Failed source pages: {len(failures)}/{len(pages)}", flush=True)
-        for page_id, message in failures[:20]:
-            print(f"  page {page_id}: {message}", flush=True)
-        if len(failures) > 20:
-            print(f"  ... and {len(failures) - 20} more", flush=True)
-        raise RuntimeError(
-            "Source page download failed; refusing to create a partial bbox dataset."
-        )
-
-    print(f"Cached pages: {len(page_cache)}/{len(pages)}", flush=True)
-    return page_cache
-
-
 def entry_messages(image_file: str, assistant_text: str):
     return [
         {
@@ -456,11 +226,7 @@ def write_split(split_name, page_ids, pages, page_cache):
     print(f"Processing {split_name}: {len(page_ids)} pages", flush=True)
 
     for page_id in tqdm(page_ids, desc=split_name):
-        page_img = page_cache.get(page_id)
-        if page_img is None:
-            skipped["missing_page_image"] += 1
-            continue
-
+        page_img = page_cache[page_id]
         resized_img, new_w, new_h = resize_page(page_img)
         orig_w, orig_h = page_img.size
         file_name = f"page_{page_id}.jpg"
@@ -585,16 +351,16 @@ def verify_dataset(splits):
     print("Dataset verification passed.", flush=True)
 
 
-def write_report(splits, split_entries, grouping_skips, split_skips):
+def write_report(splits, split_entries, grouping_skips, split_skips, provenance):
     report = {
         "dataset_dir": str(OUTPUT_DIR),
-        "source_table": "ocr_training_bubbles", "legacy_provenance": "unknown",
+        "source_table": source_view(),
+        "transcription_provenance": provenance,
+        "shared_split_sha256": load_manifest()["sha256"],
+        "historical_split": os.getenv("PONEGLYPH_HISTORICAL_SPLIT"),
         "status_value": STATUS_VALUE,
-        "random_seed": RANDOM_SEED,
         "target_longest_side": TARGET_LONGEST_SIDE,
         "bbox_norm_scale": BBOX_NORM_SCALE,
-        "val_size": VAL_SIZE,
-        "test_size": TEST_SIZE,
         "require_order": REQUIRE_ORDER,
         "prompt": USER_PROMPT,
         "splits": {},
@@ -626,18 +392,21 @@ def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-    bubbles = fetch_all_bubbles(supabase)
+    bubbles = fetch_validated_bubbles(supabase, STATUS_VALUE, SUPABASE_PAGE_SIZE)
     pages, grouping_skips = build_page_groups(bubbles)
     if not pages:
         raise RuntimeError("No valid page bbox samples were exported from Supabase.")
 
-    splits = split_pages(list(pages.keys()))
+    tomes = page_tomes(bubbles)
+    splits = split_pages({page_id: tomes[page_id] for page_id in pages})
     print("Page-level split:", flush=True)
     for split_name, page_ids in splits.items():
         n_bubbles = sum(len(pages[page_id]["bubbles"]) for page_id in page_ids)
         print(f"  {split_name}: {len(page_ids)} pages, {n_bubbles} bubbles", flush=True)
 
-    page_cache = download_pages(pages)
+    page_cache = download_pages(
+        {page_id: pages[page_id] for ids in splits.values() for page_id in ids}, DOWNLOAD_WORKERS, REQUEST_TIMEOUT_SECONDS,
+    )
     split_entries = {}
     split_skips = {}
     for split_name, page_ids in splits.items():
@@ -646,7 +415,7 @@ def main():
         split_skips[split_name] = skipped
 
     verify_dataset(splits)
-    write_report(splits, split_entries, grouping_skips, split_skips)
+    write_report(splits, split_entries, grouping_skips, split_skips, provenance_counts(bubbles))
     print("Surya bbox dataset export complete.", flush=True)
 
 

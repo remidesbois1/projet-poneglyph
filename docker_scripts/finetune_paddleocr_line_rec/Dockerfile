@@ -18,9 +18,13 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY docker_scripts/finetune_paddleocr_line_rec/requirements.txt docker_scripts/finetune_paddleocr_line_rec/constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
-COPY . .
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
+COPY docker_scripts/common_training /app/common_training
+COPY docker_scripts/finetune_paddleocr_line_rec /app/finetune_paddleocr_line_rec
+WORKDIR /app/finetune_paddleocr_line_rec
 
 ENTRYPOINT ["python", "run_pipeline.py"]

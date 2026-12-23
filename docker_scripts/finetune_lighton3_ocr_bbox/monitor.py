@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 
 for support_root in (Path(__file__).resolve().parent.parent, Path("/app")):
-    if (support_root / "finetune_lighton_ocr_bbox/training_monitor.py").is_file():
+    if (support_root / "common_training/training_monitor.py").is_file():
         sys.path.insert(0, str(support_root))
         break
-from finetune_lighton_ocr_bbox.training_monitor import TrainingMonitorCallback, atomic_json, svg_chart
+from common_training.training_monitor import TrainingMonitorCallback, atomic_json, svg_chart
 
 
 def write_dashboard(path, summary, history):
@@ -81,7 +81,7 @@ class Monitor(TrainingMonitorCallback):
     def __init__(self, output_dir, config):
         previous_summary = Path(output_dir) / "training_summary.json"
         previous_summary = json.loads(previous_summary.read_text(encoding="utf-8")) if previous_summary.exists() else {}
-        super().__init__(output_dir, run_name="LightOnOCR-3 0.8B / grounding / RTX 5090")
+        super().__init__(output_dir, run_name="LightOnOCR-3 0.8B / grounding / RTX 5090", rich=os.getenv("LIGHTON3_RICH", "0") == "1")
         self.summary.update({key: value for key, value in previous_summary.items() if key.startswith("baseline_")})
         history_path = Path(output_dir) / "metrics.jsonl"
         if config.get("resume_step") is not None and history_path.exists():

@@ -1,24 +1,7 @@
 @echo off
 setlocal
-
-pushd "%~dp0"
-
-if "%IMAGE_NAME%"=="" set IMAGE_NAME=paddleocr-line-rec-finetune
-
-echo ============================================
-echo   PP-OCRv6 Bubble Line Recognition - Build
-echo ============================================
-echo.
-docker build -t %IMAGE_NAME% .
-if %ERRORLEVEL% NEQ 0 (
-    echo.
-    echo [ERROR] Build failed.
-    popd
-    pause
-    exit /b %ERRORLEVEL%
-)
-
-echo.
-echo Build successful: %IMAGE_NAME%
-popd
-pause
+rem Build the PP-OCRv6 training image.
+rem docker_guard refuses pages, datasets, weights and .env files before and after the build.
+if "%IMAGE%"=="" set IMAGE=paddleocr-line-rec-finetune:latest
+python "%~dp0..\common_training\docker_guard.py" --dockerfile "%~dp0Dockerfile" --context "%~dp0..\.." --tag "%IMAGE%"
+exit /b %ERRORLEVEL%

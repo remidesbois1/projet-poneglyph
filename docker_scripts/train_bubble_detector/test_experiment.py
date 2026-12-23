@@ -1,5 +1,6 @@
 """Checks that protect dataset isolation and the scientific comparison."""
 import copy
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from experiment_data import choose_splits, write_json, yolo_box
+from experiment_data import choose_splits, eligible_pages, write_json, yolo_box
 from experiment_eval import iou_matrix, match, score, suppress_duplicates, threshold_sweep
 from improve_experiment import assign_weights, difficulty, promote
 from experiment import read_history
@@ -74,6 +75,19 @@ class DatasetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 yolo_box({"x": 0, "y": 0, "w": value, "h": 10}, 100, 100)
 
+    def test_page_with_a_machine_consensus_bubble_is_dropped_whole(self):
+        def bubble(page, status="Validé", provenance="human_confirmed"):
+            return {"id_page": page, "statut": status, "transcription_provenance": provenance}
+
+        source = {
+            "pages": [{"id": i, "statut": "completed"} for i in range(1, 6)] + [{"id": 6, "statut": "in_progress"}],
+            "bubbles": [bubble(1), bubble(1, "Rejeté", "consensus_only"), bubble(2), bubble(2, provenance="consensus_only"),
+                        bubble(3, "Proposé"), bubble(4, provenance="legacy_unknown"), bubble(6)],
+        }
+        pages, skipped = eligible_pages(source)
+        self.assertEqual([(page["id"], len(bubbles)) for page, bubbles in pages], [(1, 1), (4, 1), (5, 0)])
+        self.assertEqual(skipped, {"page_has_machine_consensus_bubbles": 1, "page_has_unvalidated_bubbles": 1, "page_not_completed": 1})
+
     def test_chapter_and_duplicate_isolation(self):
         pages = [{"page_id": i, "chapter_id": i // 3, "pixel_sha256": str(i)} for i in range(36)]
         pages[12]["pixel_sha256"] = pages[1]["pixel_sha256"]
@@ -113,6 +127,7 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual((metrics["tp50"], metrics["fp50"], metrics["fn50"]), (0, 1, 0))
         self.assertEqual(metrics["perfect_pages50"], 0)
 
+    @unittest.skipUnless(importlib.util.find_spec("ultralytics"), "needs ultralytics")
     def test_confidence_threshold_does_not_change_ap(self):
         records = [{"page_id": 1, "chapter_number": 1, "truth": [[0, 0, 10, 10]], "predictions": [[0, 0, 10, 10, .4, 0]], "inference_ms": 1.}]
         low, _ = score(records, threshold=.3)

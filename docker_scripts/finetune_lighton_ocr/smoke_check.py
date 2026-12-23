@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from dotenv import load_dotenv
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOCKER_SCRIPTS_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = DOCKER_SCRIPTS_DIR.parent
+sys.path.insert(0, str(DOCKER_SCRIPTS_DIR))
+from common_training.pins import pinned_revision  # noqa: E402
 
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(DOCKER_SCRIPTS_DIR / ".env")
@@ -20,7 +23,7 @@ def main():
     from transformers import LightOnOcrProcessor
 
     print(f"Loading LightOnOCR processor smoke check: {MODEL_ID}", flush=True)
-    processor = LightOnOcrProcessor.from_pretrained(MODEL_ID)
+    processor = LightOnOcrProcessor.from_pretrained(MODEL_ID, revision=pinned_revision(MODEL_ID))
     processor.image_processor.default_to_square = False
     processor.image_processor.size = {
         "longest_edge": int(os.getenv("LIGHTON_IMAGE_LONGEST_EDGE", "700"))
@@ -38,6 +41,7 @@ def main():
         print("Loading full model because LIGHTON_SMOKE_LOAD_MODEL=1", flush=True)
         model = LightOnOcrForConditionalGeneration.from_pretrained(
             MODEL_ID,
+            revision=pinned_revision(MODEL_ID),
             torch_dtype=dtype,
             low_cpu_mem_usage=True,
         )

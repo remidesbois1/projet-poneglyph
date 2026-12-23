@@ -6,15 +6,12 @@ accelerate>=1.13,<2
 boto3>=1.35,<2
 datasets>=4.3,<5
 huggingface_hub
-jiwer
 numpy
 peft==0.20.0
 pillow
 pillow-avif-plugin
 python-dotenv
-python-Levenshtein
 requests
-scikit-learn
 sentencepiece
 supabase
 tiktoken
@@ -23,3 +20,4 @@ tqdm
 rich>=13.9,<15
 tensorboard>=2.18,<3
 pytest>=8,<9
+scipy

@@ -16,7 +16,6 @@ from data import (
     image_hash,
     load_dataset,
     normalize,
-    parse_r2_reference,
     write_json,
 )
 from model import hybrid_mask, sink_attention
@@ -147,42 +146,21 @@ class AttentionTests(unittest.TestCase):
 
 
 class DataTests(unittest.TestCase):
-    def test_private_r2_reference(self):
-        self.assertEqual(
-            parse_r2_reference("r2://pages/tome-1/page%203.avif", "pages"),
-            ("pages", "tome-1/page 3.avif"),
-        )
-        for ref in (
-            "r2://other/page.avif",
-            "r2://user@pages/page.avif",
-            "r2://pages/../page.avif",
-            "r2://pages/foo%2Fbar.avif",
-            "r2://pages/page%2eavif",
-            "r2://pages/page.avif?x=1",
-        ):
-            with self.assertRaises(ValueError, msg=ref):
-                parse_r2_reference(ref, "pages")
+    def test_held_out_content_never_stays_in_training(self):
+        def row(name, page, crop, page_hash):
+            return {"id": name, "page_id": page, "image_sha256": crop, "page_sha256": page_hash}
 
-    def rows(self):
-        return [
-            {
-                "id": str(i),
-                "page_id": str(i),
-                "image_sha256": f"crop{i}",
-                "page_sha256": f"page{i}",
-            }
-            for i in range(200)
+        rows = [
+            row("a", "1", "unique", "scan1"), row("b", "1", "same crop", "scan1"),
+            row("c", "2", "same crop", "scan2"), row("d", "3", "other", "scan3"),
+            row("e", "4", "copy", "scan3"), row("f", "5", "blind crop", "scan5"),
         ]
-
-    def test_split_order_independent_and_duplicate_connected_pages_together(self):
-        rows = self.rows()
-        rows[1]["image_sha256"] = rows[0]["image_sha256"]
-        rows[2]["page_sha256"] = rows[1]["page_sha256"]
-        split = assign_splits(rows)
-        self.assertEqual(split, assign_splits(list(reversed(rows))))
-        self.assertEqual(split["0"], split["1"])
-        self.assertEqual(split["1"], split["2"])
-        self.assertEqual(set(split.values()), {"train", "val", "test"})
+        page_split = {"1": "train", "2": "test", "3": "val", "4": "train"}
+        for order in (rows, rows[::-1]):
+            assignments, duplicates = assign_splits(order, page_split)
+            # Page 4 is the same scan as page 3; page 5 is in no split: its tome is blind.
+            self.assertEqual(assignments, {"1": "train", "2": "test", "3": "val", "4": "val", "5": "blind"})
+            self.assertEqual(duplicates, {"b"})
 
     def test_whitespace_accents_and_single_character(self):
         self.assertEqual(normalize(" e\u0301\n ! "), "é !")
@@ -267,11 +245,17 @@ class ReportTests(unittest.TestCase):
                 {"epoch": 1, "loss": 0.5, "val_cer": 0.2},
                 {"epoch": 2, "loss": 0.3, "val_cer": 0.1},
             ]
-            create_artifacts(directory, history, report, report, rows)
+            create_artifacts(directory, directory / "private", history, report, report, rows)
             model_card(Config(), {"exported": 3, "best_epoch": 2}, report, directory)
             card = (directory / "README.md").read_text(encoding="utf-8")
             self.assertIn("no independent held-out score", card)
             self.assertIn("evaluated/", card)
+            self.assertNotIn("example_", card)
+            self.assertEqual(
+                {path.name for path in (directory / "analysis").iterdir()},
+                {"training_curves.png", "test_comparison.png", "error_distribution.png"},
+            )
+            self.assertTrue((directory / "private/predictions_test.csv").is_file())
             for path in (directory / "analysis").glob("*.png"):
                 with Image.open(path) as image:
                     self.assertGreater(image.width, 100)

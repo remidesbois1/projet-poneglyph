@@ -12,6 +12,7 @@ import io
 import json
 import os
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,7 +24,9 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from training_monitor import TrainingMonitorCallback, atomic_json, duration, json_safe, write_dashboard
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common_training.metrics import page_report, parse_bbox_lines
+from common_training.training_monitor import TrainingMonitorCallback, atomic_json, duration, json_safe, write_dashboard
 
 
 SOURCE = Path(__file__).with_name("train_surya_bbox.py")
@@ -36,8 +39,7 @@ def symbols(*names, **extra):
         raise AssertionError("A production symbol under test is missing.")
     scope = {"torch": torch, "F": F, "np": np, "os": os, "re": re, "Path": Path,
              "Image": Image, "inspect": inspect, "TrainingMonitorCallback": TrainingMonitorCallback,
-             "BBOX_NORM_SCALE": 1000, "IOU_THRESHOLDS": (0.3, 0.5, 0.75, 0.9),
-             "BBOX_PATTERN": re.compile(r"(.+?)\s*\[(\d+),(\d+),(\d+),(\d+)\]"), **extra}
+             "BBOX_NORM_SCALE": 1000, **extra}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(SOURCE), "exec"), scope)
     return SimpleNamespace(**{name: scope[name] for name in names}), scope
 
@@ -270,13 +272,9 @@ class MetricsAndRuntimeTests(unittest.TestCase):
         self.assertEqual(text_config.eos_token_id, 2)
         self.assertEqual(text_config.pad_token_id, 0)
 
-    def setUp(self):
-        self.api, self.scope = symbols("parse_bbox_output", "normalize_prediction_text", "compute_iou", "compute_giou", "match_predictions_to_gt", "compute_metrics_from_results",
-                                      levenshtein_distance=edit_distance, safe_wer=lambda a, b: float(a != b))
-
     def metrics(self, gt, pred, error=None):
-        return self.api.compute_metrics_from_results([{
-            "gt_items": self.api.parse_bbox_output(gt), "pred_items": self.api.parse_bbox_output(pred),
+        return page_report([{
+            "gt_items": parse_bbox_lines(gt), "pred_items": parse_bbox_lines(pred),
             "gt_text": gt, "pred_text": pred, "error": error}])
 
     def test_empty_page_is_not_an_ocr_failure(self):
@@ -338,9 +336,9 @@ class MetricsAndRuntimeTests(unittest.TestCase):
             RANDOM_SEED=42,
             random=__import__("random"),
             time=__import__("time"),
-            parse_bbox_output=lambda _: [],
+            parse_bbox_lines=lambda *_: [],
             extract_reference_text=lambda entry: entry["assistant_text"],
-            compute_metrics_from_results=lambda _: dict(metrics_template),
+            page_report=lambda _: dict(metrics_template),
         )
         model = torch.nn.Linear(1, 1)
         model.config = SimpleNamespace(use_cache=False)
@@ -387,9 +385,9 @@ class MetricsAndRuntimeTests(unittest.TestCase):
             RANDOM_SEED=42,
             random=__import__("random"),
             time=__import__("time"),
-            parse_bbox_output=lambda _: [],
+            parse_bbox_lines=lambda *_: [],
             extract_reference_text=lambda entry: entry["assistant_text"],
-            compute_metrics_from_results=lambda _: dict(metrics_template),
+            page_report=lambda _: dict(metrics_template),
         )
         model = torch.nn.Linear(1, 1)
         model.config = SimpleNamespace(use_cache=False)

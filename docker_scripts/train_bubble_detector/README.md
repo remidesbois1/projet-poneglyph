@@ -1,12 +1,12 @@
 # Expériences YOLO26 sur One Piece
 
-Le workflow `experiment.py` entraîne un candidat local et conserve les preuves de la comparaison. Il ne publie aucun modèle. L'ancien `run_pipeline.py` possède un mécanisme d'upload automatique ; il n'est pas utilisé pour cette expérience.
+Le workflow `experiment.py` entraîne un candidat local et conserve les preuves de la comparaison. Il ne publie aucun modèle : le détecteur en service est réentraîné et publié par `docker_scripts/retrain_ppocr_pipeline`.
 
 ## Données et protocole
 
 - Source : base Supabase du projet, filtre vérifié `mangas.slug = one-piece` ; téléchargement des originaux HTTP ou R2 privé.
 - Pagination par ID, indépendante de la limite de lignes Supabase. Pages et bulles sont lues séparément pour éviter de tronquer les relations imbriquées.
-- Pages `completed` uniquement ; toutes leurs bulles actives doivent être `Validé`. Les bulles rejetées sont exclues. Aucune condition sur le texte.
+- Pages `completed` uniquement ; toutes leurs bulles actives doivent être `Validé`. Une page qui contient une bulle issue d'un consensus automatique jamais relu (`consensus_only`) est exclue en entier. Les bulles rejetées sont exclues. Aucune condition sur le texte.
 - Les pages validées sans bulle servent de négatifs. Une page contenant une boîte invalide est exclue en entier. Les cadres débordants sont bornés à l'image et comptés.
 - Snapshot local, reprise des téléchargements, PNG sans perte, déduplication des pixels identiques et contrôle des annotations contradictoires.
 - Environ 70/15/15, par chapitres entiers, graine 42. Aucun ID de page, chapitre ou hash de pixels commun entre les splits. La déduplication exacte ne constitue pas un audit des quasi-doublons.

@@ -23,6 +23,9 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from tqdm import tqdm
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common_training.pins import pinned_revision  # noqa: E402
+
 
 DEFAULT_MODEL_ID = "PaddlePaddle/PP-OCRv6_medium_rec_safetensors"
 DEFAULT_OUTPUT_DIR = Path("/workspace/outputs_paddleocr_line_rec")
@@ -42,12 +45,13 @@ def load_transformers_components(model_id: str, resume_from: Path | None = None)
     from transformers import AutoConfig, AutoProcessor
 
     model_source = str(resume_from) if resume_from else model_id
+    revision = {"revision": pinned_revision(model_source)}
     try:
-        config = AutoConfig.from_pretrained(model_source, trust_remote_code=True)
-        processor = AutoProcessor.from_pretrained(model_source, trust_remote_code=True)
+        config = AutoConfig.from_pretrained(model_source, **revision)
+        processor = AutoProcessor.from_pretrained(model_source, **revision)
         from transformers.models.pp_ocrv6_small_rec.modeling_pp_ocrv6_small_rec import PPOCRV6SmallRecForTextRecognition
 
-        model = PPOCRV6SmallRecForTextRecognition.from_pretrained(model_source, trust_remote_code=True)
+        model = PPOCRV6SmallRecForTextRecognition.from_pretrained(model_source, **revision)
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError(
             "Transformers cannot load PP-OCRv6 yet in this environment. "

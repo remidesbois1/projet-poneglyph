@@ -31,8 +31,8 @@ ENV PATH=${VIRTUAL_ENV}/bin:${PATH}
 
 RUN python -m pip install --no-cache-dir --upgrade pip "setuptools<82" wheel
 
-COPY docker_scripts/finetune_surya_bubble_ocr/requirements.txt .
-RUN python -m pip install --no-cache-dir -r requirements.txt
+COPY docker_scripts/finetune_surya_bubble_ocr/requirements.txt docker_scripts/finetune_surya_bubble_ocr/constraints.txt ./
+RUN python -m pip install --no-cache-dir -r requirements.txt -c constraints.txt
 COPY docker_scripts/finetune_surya_bubble_ocr/patch_causal_conv1d_arch.py /tmp/patch_causal_conv1d_arch.py
 RUN mkdir -p /tmp/causal-conv1d-src \
     && curl -fsSLo /tmp/causal-conv1d.tar.gz \
@@ -75,6 +75,8 @@ ENV CUDA_MODULE_LOADING=LAZY
 COPY docker_scripts/common_training /app/common_training
 COPY packages/shared/src/llm-prompts.json /app/packages/shared/src/llm-prompts.json
 ENV PONEGLYPH_PROMPTS_FILE=/app/packages/shared/src/llm-prompts.json
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
 COPY docker_scripts/finetune_surya_bubble_ocr /app/finetune_surya_bubble_ocr
 
 WORKDIR /app/finetune_surya_bubble_ocr

@@ -18,13 +18,15 @@ ENV PONEGLYPH_PROMPTS_FILE=/app/packages/shared/src/llm-prompts.json
 
 WORKDIR /app
 
-COPY docker_scripts/finetune_lighton_ocr_bbox/requirements.txt /app/requirements.txt
-RUN python -m pip install --no-cache-dir -r /app/requirements.txt
+COPY docker_scripts/finetune_lighton_ocr_bbox/requirements.txt docker_scripts/finetune_lighton_ocr_bbox/constraints.txt ./
+RUN python -m pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 COPY docker_scripts/common_training /app/common_training
 COPY packages/shared/src/llm-prompts.json /app/packages/shared/src/llm-prompts.json
 RUN python -c "from common_training.prompts import get_prompt; p=get_prompt('ocr_page_bbox_training_lines'); assert '[x1,y1,x2,y2]' in p and 'JSON' in p; print('LightOn bbox prompt registry OK')"
 
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
 COPY docker_scripts/finetune_lighton_ocr_bbox /app/finetune_lighton_ocr_bbox
 WORKDIR /app/finetune_lighton_ocr_bbox
 

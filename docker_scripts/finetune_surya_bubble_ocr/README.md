@@ -49,8 +49,8 @@ La recette rapide conserve les paramètres en BF16. Pour éviter d'arrondir les
 petites mises à jour, `SURYA_WEIGHT_DTYPE=float32` garde les poids et états Adam en
 FP32 tout en utilisant BF16 pour les calculs. Cette variante consomme davantage de
 VRAM : commencer par `SURYA_TRAIN_BATCH=16` et `SURYA_GRAD_ACCUM=2`, puis mesurer
-le débit et la qualité avant de modifier le batch. `SURYA_MODEL_REVISION` permet de
-figer la révision Hugging Face du modèle initial ; elle est notée dans `run_config.json`.
+le débit et la qualité avant de modifier le batch. La révision Hugging Face du
+modèle initial est figée dans `common_training/pins.py` ; elle est notée dans `run_config.json`.
 
 `torch.compile` global reste opt-in : les formes image variables et les kernels
 DeltaNet provoquent des coûts de compilation qui doivent être mesurés avant de
@@ -68,10 +68,15 @@ Les credentials sont chargés depuis les fichiers `.env` locaux ; ils ne sont
 pas copiés dans l'image.
 
 Pour actualiser un export sans déplacer ses anciennes pages de test ou de validation
-dans l'entraînement, définir `SURYA_SPLIT_REFERENCE_DIR` vers l'ancien dossier de
+dans l'entraînement, définir `PONEGLYPH_HISTORICAL_SPLIT=surya-bubble`, ou `SURYA_SPLIT_REFERENCE_DIR` vers l'ancien dossier de
 dataset et `SURYA_DATASET_DIR` vers un nouveau dossier distinct. Les nouvelles pages
-sont affectées de manière déterministe ; un split manquant ou incohérent interrompt
-l'export. Sans référence explicite, le split initial reste aléatoire par page.
+suivent le split partagé ; un split manquant ou incohérent interrompt l'export.
+
+Les pages sont réparties par **tomes entiers** selon `common_training/split_manifest.json`.
+Les tomes aveugles ne sont jamais exportés. `PONEGLYPH_HISTORICAL_SPLIT=<modèle>` conserve
+le découpage du modèle publié indiqué quand on repart de lui, et `PONEGLYPH_HUMAN_ONLY=1`
+n'exporte que les transcriptions relues par un humain.
+Voir [`documentation/ml_evaluation.md`](../../documentation/ml_evaluation.md).
 
 Variables nécessaires : `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et, pour R2,
 `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PAGES_BUCKET_NAME`.
@@ -92,9 +97,34 @@ Le build prend **la racine du dépôt** comme contexte. PyTorch 2.8 / CUDA 12.8,
 Transformers 5.14.1, FLA 0.5.2, causal-conv1d 1.6.2.post1 compilé SM120,
 Liger 0.8.0. Les caches Triton/Inductor restent sur un volume Linux natif.
 L'image désactive l'upload (`SURYA_SKIP_UPLOAD=1`). Pour le demander explicitement,
-passer `SURYA_SKIP_UPLOAD=0` et configurer `HF_TOKEN` / `HF_REPO`.
+passer `SURYA_SKIP_UPLOAD=0` et configurer `HF_TOKEN` / `HF_REPO`
+(`Remidesbois/poneglyph-surya-ocr2-bubble-fr` par défaut). Seuls les poids, le tokenizer et
+`benchmark_public.json`, sans texte, sont envoyés.
 
-Lancement direct dans l'environnement CUDA déjà préparé :
+### Sur RunPod
+
+`build_and_push.bat` construit l'image pour RTX 5090 (SM120), contrôle son contenu, puis la
+pousse. Choisir une RTX 5090, 80 Go de disque et un volume **privé** d'au moins 100 Go
+monté dans `/workspace`, avec `--ipc=host --shm-size 32g`. Variables à définir en plus
+de celles de Supabase et de R2 :
+
+```text
+TRAINING_PROVIDER=runpod
+RUNPOD_API_KEY=...
+RUNPOD_TERMINATE_ON_EXIT=1
+RUNPOD_ERROR_SHUTDOWN_DELAY_SECONDS=600
+```
+
+`TRAINING_PROVIDER=runpod` est nécessaire à l'arrêt automatique du pod, dont l'identifiant
+est lu dans `RUNPOD_POD_ID`. Avant un run complet, `python run_pipeline.py --dry-run
+--check-remote` contrôle les accès en lecture, puis `python train_surya_bubble_ocr.py
+--validate-setup` contrôle le dataset et le modèle. Les clés Supabase, R2 et RunPod ne
+sont pas transmises au processus d'entraînement. `SURYA_FORCE_EXPORT=1` et
+`SURYA_FORCE_TRAIN=1` relancent une étape déjà terminée.
+
+### Lancement direct
+
+Dans l'environnement CUDA déjà préparé :
 
 ```bash
 python export_dataset.py

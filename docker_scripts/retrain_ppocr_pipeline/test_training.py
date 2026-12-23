@@ -8,13 +8,15 @@ import torch
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = Path(__file__).parent / 'outputs/parity'
 sys.path.insert(0, str(ROOT / 'docker_scripts/finetune_paddleocr_line_rec'))
 from train_ppocrv6_rec import RecDataset, checked_ctc_loss, make_collate
 
 
 class TrainingBoundaryTests(unittest.TestCase):
+    @unittest.skipUnless((FIXTURE / 'tensor.f32').is_file(), 'run `node test_runtime.cjs` first')
     def test_png_reconstructs_production_tensor(self):
-        fixture = Path(__file__).parent / 'outputs/parity'
+        fixture = FIXTURE
         image = Image.open(fixture / 'input.png').convert('RGB')
         item = dict(image=image, target=torch.tensor([1, 1]), text='AA', loss_weight=1., is_short=True, is_single_line=True, is_hard=False)
         batch = make_collate(None, prepared_inputs=True)([item])

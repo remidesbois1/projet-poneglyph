@@ -1,4 +1,4 @@
-"""Corpus OCR scores, page bootstrap and shareable, source-free analysis artifacts."""
+"""Corpus OCR scores, page bootstrap and analysis artifacts."""
 
 import csv
 import random
@@ -6,24 +6,8 @@ import textwrap
 from collections import defaultdict
 from pathlib import Path
 
+from common_training.metrics import BUBBLE_PROTOCOL, bubble_metrics, edit_distance
 from data import normalize, write_json
-
-
-def edit_distance(a, b):
-    try:
-        from rapidfuzz.distance import Levenshtein
-
-        return Levenshtein.distance(a, b)
-    except ImportError:
-        previous = list(range(len(b) + 1))
-        for i, x in enumerate(a, 1):
-            current = [i]
-            for j, y in enumerate(b, 1):
-                current.append(
-                    min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (x != y))
-                )
-            previous = current
-        return previous[-1]
 
 
 def score_sample(row, prediction):
@@ -96,6 +80,7 @@ def write_benchmark(path, samples, model_label, elapsed):
     report = {
         "model": model_label,
         "metrics": aggregate(samples),
+        BUBBLE_PROTOCOL: bubble_metrics(samples),
         "cer_ci95": page_bootstrap(samples),
         "slices": slices,
         "seconds_including_preprocessing": elapsed,
@@ -107,7 +92,8 @@ def write_benchmark(path, samples, model_label, elapsed):
     return report
 
 
-def create_artifacts(directory, history, baseline, test, rows):
+def create_artifacts(directory, private_directory, history, baseline, test, rows):
+    """Aggregate charts go to the release; crops and texts stay in `private_directory`."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -169,6 +155,8 @@ def create_artifacts(directory, history, baseline, test, rows):
     )
     fig.savefig(assets / "error_distribution.png", dpi=170)
     plt.close(fig)
+    private_directory = Path(private_directory)
+    private_directory.mkdir(parents=True, exist_ok=True)
     by_id = {row["id"]: row for row in rows}
     ranked = sorted(test["samples"], key=lambda s: (-s["char_errors"], s["id"]))
     examples = (
@@ -197,9 +185,9 @@ def create_artifacts(directory, history, baseline, test, rows):
         fig.set_figheight(max(3.5, len(lines.splitlines()) * 0.22 + 0.7))
         axes[1].text(0, 0.98, lines, va="top", fontsize=10, transform=axes[1].transAxes)
         fig.suptitle(f"Selected checkpoint · {sample['char_errors']} character errors")
-        fig.savefig(assets / f"example_{index + 1:02d}.png", dpi=160)
+        fig.savefig(private_directory / f"example_{index + 1:02d}.png", dpi=160)
         plt.close(fig)
-    with (directory / "predictions_test.csv").open(
+    with (private_directory / "predictions_test.csv").open(
         "w", encoding="utf-8", newline=""
     ) as stream:
         writer = csv.DictWriter(stream, fieldnames=list(test["samples"][0]))
@@ -256,10 +244,10 @@ This procedure does not guarantee that full-data retraining beats the evaluated 
 CER is corpus edit distance divided by corpus reference length (not average sample CER).
 Normalization is NFC and whitespace collapse; accents, punctuation and case are preserved.
 `benchmark_test.json` includes a 95% bootstrap interval resampling whole pages,
-length/shape slices, per-bubble predictions, and measured generation time.
-The split is by page, with exact duplicate crops/pages grouped to avoid leakage.
-Near-duplicate scans and different pages from the same series can remain related;
-these results do not measure generalization to completely unseen series.
+length/shape slices and measured generation time.
+Whole volumes are assigned to one split; pages and crops that are identical to a
+held-out one are removed from training. These results do not measure generalization
+to unseen series.
 
 ## Inference
 
@@ -309,11 +297,8 @@ Corpus snapshots and their assignment fingerprints are fixed on resume.
 ![Base versus selected checkpoint on the same test](analysis/test_comparison.png)
 ![Error distribution](analysis/error_distribution.png)
 
-Representative examples (largest absolute errors, followed by exact matches):
+Manga pages, bubble crops, transcriptions and individual predictions are not published.
 
 """
-    for path in sorted((Path(directory) / "analysis").glob("example_*.png")):
-        card += f"![OCR example](analysis/{path.name})\n\n"
     card += "Model weights derive from [Falcon-OCR](https://huggingface.co/tiiuae/Falcon-OCR).\n"
-    card += "Manga examples retain their respective owners' rights; the model license does not license the source images.\n"
     (Path(directory) / "README.md").write_text(card, encoding="utf-8")

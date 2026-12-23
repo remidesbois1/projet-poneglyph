@@ -18,6 +18,7 @@ MODEL_ID = os.getenv("SURYA_MODEL_ID", "datalab-to/surya-ocr-2")
 
 def main():
     from train_surya_bubble_ocr import (
+        MODEL_REVISION,
         USER_PROMPT,
         apply_template,
         configure_processor,
@@ -83,7 +84,7 @@ def main():
         print("Loading full model because SURYA_SMOKE_LOAD_MODEL=1", flush=True)
         model = AutoModelForImageTextToText.from_pretrained(
             MODEL_ID,
-            trust_remote_code=True,
+            revision=MODEL_REVISION,
             low_cpu_mem_usage=True,
         )
         print(f"Model ok: {model.__class__.__name__}", flush=True)

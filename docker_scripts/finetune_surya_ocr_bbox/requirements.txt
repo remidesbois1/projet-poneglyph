@@ -6,16 +6,12 @@ accelerate>=1.13,<2
 boto3==1.43.89
 datasets>=4.3,<5
 huggingface_hub
-jiwer
-matplotlib
 numpy
 peft==0.20.0
 pillow
 pillow-avif-plugin
 python-dotenv
-python-Levenshtein
 requests
-scikit-learn
 sentencepiece
 supabase
 tiktoken
@@ -26,3 +22,4 @@ tensorboard>=2.18,<3
 einops>=0.8,<1
 ninja
 flash-linear-attention==0.5.2; sys_platform == "linux"
+scipy

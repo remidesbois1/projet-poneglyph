@@ -1,2 +1,0 @@
-remidesbois/surya-bubble-ocr-finetune:latest
-# Rebuild and push the RTX 3090 image before adding its new immutable digest.

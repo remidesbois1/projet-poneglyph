@@ -75,5 +75,13 @@ result.provenance.git_head=cp.execFileSync('git',['rev-parse','HEAD'],{cwd:R.ROO
 result.provenance.node=process.version;
 result.provenance.source_sha256=Object.fromEntries(['frontend/src/workers/ocr.worker.js','frontend/src/workers/detection.worker.js','frontend/src/lib/ocr-utils.js','frontend/src/lib/utils.js','packages/shared/src/model-registry.json'].map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(R.ROOT,file))).digest('hex')]));
 result.provenance.result_sha256=Object.fromEntries(['ablation_val_300.jsonl','select_val_300.jsonl','confirm_test_all.jsonl','pages.jsonl','page_ocr_test.jsonl','browser_test_100.json','browser_parity.json','router.json'].map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,file))).digest('hex')]));
-fs.writeFileSync(path.join(__dirname,'summary.json'),JSON.stringify(result,null,2)+'\n');
+// Texts of the corpus stay in results/ (ignored by git): the versioned summary keeps ids and scores.
+fs.writeFileSync(path.join(dir,'summary.private.json'),JSON.stringify(result,null,2)+'\n');
+const textKeys=new Set(['reference','raw','post','text','production','candidate','baseline','threshold_010','browser','node','png','jpeg']);
+const withoutTexts=(value,inList=false)=>{
+ if(Array.isArray(value))return value.map(item=>withoutTexts(item,true));
+ if(!value||typeof value!=='object')return value;
+ return Object.fromEntries(Object.entries(value).filter(([key,item])=>!(inList&&textKeys.has(key)&&typeof item==='string')).map(([key,item])=>[key,withoutTexts(item,inList)]));
+};
+fs.writeFileSync(path.join(__dirname,'summary.json'),JSON.stringify(withoutTexts(result),null,2)+'\n');
 console.log(JSON.stringify({file:'summary.json',paired:result.paired,classes:result.classes,stage:result.stage,postprocess:Object.fromEntries(Object.entries(result.postprocess).map(([k,v])=>[k,{raw_to_lexicon:v.raw_to_lexicon,lexicon_to_final:v.lexicon_to_final,quotes_stripped:v.quote_stripping.length}]))},null,2));

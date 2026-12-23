@@ -46,9 +46,11 @@ rejetés sont volontairement exclus. Les métadonnées et la révision modèle
 
 ## Lancement
 
-La base Docker locale `poneglyph/surya-onnx:20261005` contient les kernels de ton
-entraînement précédent. Le Dockerfile ajoute Liger et le suivi. Pour une autre
-machine, fournir une base compatible via `--build-arg TRAINING_BASE=...`.
+`build_image.bat` reconstruit la chaîne d'images : l'image publique
+`remidesbois/surya-ocr-bbox-finetune`, épinglée par son empreinte (PyTorch 2.8,
+CUDA 12.8, noyaux compilés pour la RTX 5090), puis `poneglyph/surya-onnx:20261005`,
+puis `poneglyph/lighton3-bbox:5090`. Le Dockerfile ajoute Liger et le suivi. Pour
+un autre GPU, fournir une base compatible via `--build-arg TRAINING_BASE=...`.
 
 ```powershell
 .\run_training.ps1 -Build -Export -Smoke

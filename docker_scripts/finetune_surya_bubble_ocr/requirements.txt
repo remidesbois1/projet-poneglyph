@@ -23,10 +23,8 @@ psutil
 python-dotenv
 python-Levenshtein
 requests
-scikit-learn
 scipy
 matplotlib
-pandas
 sentencepiece
 supabase
 tiktoken

@@ -116,10 +116,10 @@ def dataset_table(report):
 
 def readme_text():
     surya_metrics = metrics_from_benchmark(FINAL_DIR / "benchmark_surya_bbox.json")
-    lighton_metrics = metrics_from_benchmark(FINAL_DIR / "benchmark_lighton_bbox.json")
-    comparison = load_json(FINAL_DIR / "comparison_lighton_bbox.json")
+    comparison = load_json(FINAL_DIR / "comparison_lighton_bbox.json") or {}
+    shared_metrics, lighton_metrics = comparison.get("surya"), comparison.get("lighton")
     dataset_report = load_json(DATASET_DIR / "dataset_report.json")
-    comparison_error = comparison.get("error") if comparison else None
+    comparison_error = comparison.get("error")
 
     return f"""---
 license: openrail
@@ -173,7 +173,9 @@ teaches the generated text stream to match the existing Poneglyph bbox contract.
 
 ## Benchmark: Surya vs LightOn BBox Poneglyph
 
-{comparison_table(surya_metrics, lighton_metrics)}
+Only the {comparison.get("page_count", 0)} test pages that neither model saw in training or validation are compared.
+
+{comparison_table(shared_metrics, lighton_metrics)}
 
 {f"> LightOn comparison could not be completed during the last run: `{comparison_error}`" if comparison_error else ""}
 
@@ -204,9 +206,9 @@ Combined score:
 
 ## Dataset
 
-Source data comes from the Poneglyph Supabase `bulles` table, filtered to
-validated annotations, grouped at page level, and split by `id_page` to prevent
-page leakage.
+Source data comes from validated Poneglyph transcriptions; pages holding a
+machine-consensus transcription are excluded. Whole volumes are assigned to one
+split. Page images and texts are not published.
 
 {dataset_table(dataset_report)}
 
@@ -235,12 +237,11 @@ from transformers import AutoModelForImageTextToText, AutoProcessor
 MODEL_ID = "{HF_REPO}"
 PROMPT = {PROMPT!r}
 
-processor = AutoProcessor.from_pretrained(MODEL_ID, trust_remote_code=True)
+processor = AutoProcessor.from_pretrained(MODEL_ID)
 model = AutoModelForImageTextToText.from_pretrained(
     MODEL_ID,
     torch_dtype=torch.bfloat16,
     device_map="auto",
-    trust_remote_code=True,
 ).eval()
 
 image = Image.open("page.jpg").convert("RGB")
