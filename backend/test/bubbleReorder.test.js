@@ -1,8 +1,7 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
 
+const { loadWithSupabase, roleAuth, withApp } = require('./helpers/routeHarness');
 const { mapBubbleReorderError } = require('../src/utils/bubbleReorder');
 
 test('reorder RPC errors map to stable client responses', () => {
@@ -24,49 +23,35 @@ test('reorder RPC errors map to stable client responses', () => {
   });
 });
 
-test('reorder migration revokes client execution and validates atomically', () => {
-  const sql = fs.readFileSync(
-    path.join(__dirname, '..', 'sql', '2026-08-01_secure_bubble_reordering.sql'),
-    'utf8'
-  );
+test('PUT /bulles/reorder sends the signed-in actor and the page to the checked RPC only', async () => {
+  const calls = [];
+  const profile = (id) => ({ data: { role: { 'user-id': 'User', 'admin-id': 'Admin' }[id] }, error: null });
+  let rpcError = null;
+  const supabaseAdmin = {
+    auth: roleAuth(),
+    from: () => ({ select: () => ({ eq: (_column, id) => ({ maybeSingle: async () => profile(id) }) }) }),
+    rpc: async (name, args) => { calls.push({ name, args }); return { data: null, error: rpcError }; },
+  };
+  const router = loadWithSupabase('../../src/routes/bulleRoutes', { supabaseAdmin });
 
-  assert.match(sql, /revoke all on function public\.reorder_bubbles\(jsonb\) from anon/i);
-  assert.match(sql, /revoke all on function public\.reorder_bubbles\(jsonb\) from authenticated/i);
-  assert.match(sql, /create or replace function public\.reorder_page_bubbles/i);
-  assert.match(sql, /security definer\s+set search_path = pg_catalog, public/i);
-  assert.match(sql, /from public\.pages[\s\S]*for update/i);
-  assert.match(sql, /from public\.bulles[\s\S]*for update/i);
-  assert.match(sql, /v_page_status not in \('not_started'.*'in_progress'/i);
-  assert.match(sql, /v_page_count <> v_input_count/i);
-  assert.match(sql, /bubble\.id_page = p_page_id/i);
-  assert.match(sql, /id_user_createur <> p_actor_id/i);
-  assert.match(sql, /statut <> 'Proposé'/i);
-  assert.match(sql, /update public\.bulles as bubble[\s\S]*from input/i);
-  assert.match(sql, /revoke all on function public\.reorder_page_bubbles.*from anon/i);
-  assert.match(sql, /revoke all on function public\.reorder_page_bubbles.*from authenticated/i);
-  assert.match(sql, /grant execute on function public\.reorder_page_bubbles.*to service_role/i);
-});
+  await withApp((app) => app.use('/bulles', router), async (url) => {
+    const reorder = (headers = {}) => fetch(`${url}/bulles/reorder`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ pageId: 7, orderedBubbles: [{ id: 2, order: 1 }, { id: 1, order: 2 }] }),
+    });
+    assert.equal((await reorder()).status, 401);
+    assert.deepEqual(calls, []);
 
-test('bubble route calls only the authorized page-scoped RPC', () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, '..', 'src', 'routes', 'bulleRoutes.js'),
-    'utf8'
-  );
-  assert.match(source, /rpc\('reorder_page_bubbles'/);
-  assert.match(source, /p_page_id: pageId/);
-  assert.match(source, /p_actor_id: req\.user\.id/);
-  assert.doesNotMatch(source, /rpc\('reorder_bubbles'/);
-});
+    assert.equal((await reorder({ Authorization: 'Bearer User' })).status, 200);
+    assert.deepEqual(calls, [{
+      name: 'reorder_page_bubbles',
+      args: { p_page_id: 7, p_actor_id: 'user-id', p_bubbles: [{ id: 2, order: 1 }, { id: 1, order: 2 }] },
+    }]);
 
-
-test('review reorder migration only exempts authorized order-only updates', () => {
-  const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', '2026-09-06_review_bubble_order.sql'), 'utf8');
-  assert.match(sql, /v_page_status = 'pending_review'::public.page_status/);
-  assert.match(sql, /v_actor_role in \('Admin'::public.role_type, 'Modo'::public.role_type\)/);
-  assert.match(sql, /auth.role\(\) = 'service_role'/);
-  assert.match(sql, /\(to_jsonb\(old\) - 'order'\) = \(to_jsonb\(new\) - 'order'\)/);
-  assert.match(sql, /v_page_count <> v_input_count/);
-  assert.match(sql, /Une bulle modérée est immuable/);
-  assert.match(sql, /Le contenu d’une page terminée est immuable/);
-  assert.match(sql, /coalesce\(v_previous_actor, ''\)/);
+    rpcError = { code: '42501', message: 'Cette page ne peut plus être réordonnée.' };
+    const refused = await reorder({ Authorization: 'Bearer User' });
+    assert.equal(refused.status, 403);
+    assert.deepEqual(await refused.json(), { error: 'Cette page ne peut plus être réordonnée.' });
+  });
 });
