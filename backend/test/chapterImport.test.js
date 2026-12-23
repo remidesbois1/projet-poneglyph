@@ -16,6 +16,7 @@ const {
   createChapterImportWorker,
   processChapterImportJob,
   restoreCheckpoint,
+  startChapterImportWorker,
 } = require('../src/jobs/chapterImportWorker');
 const {
   buildRequestHash,
@@ -210,7 +211,94 @@ test('worker streams pages, checkpoints progress and finalizes only after every 
   });
 });
 
-test('worker records a permanent failure without publishing a partial chapter', async () => {
+async function withTwoPageJob(callback) {
+  await withTempDirectory(async (directory) => {
+    const image = await sharp({ create: { width: 6, height: 6, channels: 3, background: '#f00' } }).png().toBuffer();
+    const sourcePath = path.join(directory, 'source.cbz');
+    await fs.promises.writeFile(sourcePath, createStoredZip([{ name: '1.png', data: image }, { name: '2.png', data: image }]));
+    const job = {
+      id: '11111111-1111-4111-8111-111111111111',
+      archive_bucket: 'private-pages',
+      archive_sha256: await hashFile(sourcePath),
+      attempt_count: 1,
+      total_entries: 2,
+      total_pages: 2,
+    };
+    const uploads = [];
+    const storage = {
+      downloadSource: async (_job, destination) => fs.promises.copyFile(sourcePath, destination),
+      uploadPage: async (_file, _job, pageNumber) => { uploads.push(pageNumber); return { storageRef: `r2://private-pages/${pageNumber}.png` }; },
+      deleteSource: async () => {},
+    };
+    const repository = {
+      reapStale: async () => 0,
+      listCleanupJobs: async () => [],
+      heartbeat: async () => {},
+      updateProgress: async () => {},
+      finalize: async () => ({ status: 'completed' }),
+      markSourceDeleted: async () => {},
+    };
+    await callback({ job, repository, storage, uploads });
+  });
+}
+
+test('a missed heartbeat does not abandon the import, a lost lease does', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  await withTwoPageJob(async ({ job, repository, storage, uploads }) => {
+    const run = (code) => processChapterImportJob(job, {
+      workerId: 'worker-1',
+      leaseSeconds: 30,
+      repository: { ...repository, heartbeat: async () => { throw { code }; } },
+      storage: {
+        ...storage,
+        uploadPage: async (...args) => {
+          t.mock.timers.tick(10_000);
+          return storage.uploadPage(...args);
+        },
+      },
+    });
+    assert.equal((await run('ECONNRESET')).status, 'completed');
+    assert.deepEqual(uploads.splice(0), [1, 2]);
+    await assert.rejects(run('55000'), { code: '55000' });
+    assert.deepEqual(uploads, [1]);
+  });
+});
+
+test('stopping the worker ends between two pages and gives the job back without using an attempt', async () => {
+  await withTwoPageJob(async ({ job, repository, storage, uploads }) => {
+    const released = [];
+    let claimed = false;
+    let stopping;
+    await new Promise((resolve) => {
+      const worker = startChapterImportWorker({
+        workerId: 'worker-1',
+        repository: {
+          ...repository,
+          claim: async () => { if (claimed) return null; claimed = true; return job; },
+          release: async (current, workerId) => { released.push([current.id, workerId]); },
+          fail: async () => { throw new Error('the attempt must not be consumed'); },
+        },
+        storage: {
+          ...storage,
+          uploadPage: async (...args) => {
+            stopping = worker.stop();
+            resolve();
+            return storage.uploadPage(...args);
+          },
+        },
+      });
+      // The worker timer does not keep the process alive on its own.
+      const keepAlive = setInterval(() => { if (stopping) clearInterval(keepAlive); }, 10);
+    });
+    await stopping;
+    assert.deepEqual(uploads, [1]);
+    assert.deepEqual(released, [[job.id, 'worker-1']]);
+  });
+});
+
+test('worker records a permanent failure without publishing a partial chapter', async (t) => {
+  t.mock.method(console, 'error', () => {});
   const job = { id: 'job-1', created_by: 'admin-1', status: 'processing' };
   const events = [];
   const repository = {

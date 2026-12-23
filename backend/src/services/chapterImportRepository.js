@@ -4,7 +4,23 @@ function throwOnError(error) {
   if (error) throw error;
 }
 
+const ACTIVE_STATUSES = ['receiving', 'queued', 'processing'];
+
 function createChapterImportRepository({ client = supabaseAdmin } = {}) {
+  async function closeJob({ jobId, actorId, from }, values) {
+    const now = new Date().toISOString();
+    const { data, error } = await client
+      .from('chapter_import_jobs')
+      .update({ ...values, lease_owner: null, lease_expires_at: null, finished_at: now, updated_at: now })
+      .eq('id', jobId)
+      .eq('created_by', actorId)
+      .in('status', from)
+      .select()
+      .maybeSingle();
+    throwOnError(error);
+    return data;
+  }
+
   return {
     async begin(input) {
       const { data, error } = await client.rpc('begin_chapter_import', {
@@ -96,6 +112,52 @@ function createChapterImportRepository({ client = supabaseAdmin } = {}) {
       return data;
     },
 
+    async findActive({ tomeId, chapterNumber, actorId }) {
+      const { data, error } = await client
+        .from('chapter_import_jobs')
+        .select('*')
+        .eq('tome_id', tomeId)
+        .eq('chapter_number', chapterNumber)
+        .eq('created_by', actorId)
+        .in('status', ACTIVE_STATUSES)
+        .maybeSingle();
+      throwOnError(error);
+      return data;
+    },
+
+    // The archive never reached the storage: free the chapter now instead of waiting for the expiry.
+    async failReception(jobId, actorId) {
+      return closeJob({ jobId, actorId, from: ['receiving'] }, {
+        status: 'failed',
+        error_code: 'RECEPTION_FAILED',
+        error_message: 'L’archive n’a pas pu être enregistrée dans le stockage. Relancez l’import.',
+      });
+    },
+
+    // Returns null when the job is already finished. A worker holding the job loses its lease,
+    // so its next checkpoint is refused by the database.
+    async cancel(jobId, actorId) {
+      return closeJob({ jobId, actorId, from: ACTIVE_STATUSES }, { status: 'cancelled' });
+    },
+
+    // Gives a job back when the process stops, without using one of its attempts.
+    async release(job, workerId) {
+      const { error } = await client
+        .from('chapter_import_jobs')
+        .update({
+          status: 'queued',
+          lease_owner: null,
+          lease_expires_at: null,
+          attempt_count: Math.max(0, Number(job.attempt_count) - 1),
+          next_attempt_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', job.id)
+        .eq('status', 'processing')
+        .eq('lease_owner', workerId);
+      throwOnError(error);
+    },
+
     async listCleanupJobs(limit = 10) {
       const { data, error } = await client
         .from('chapter_import_jobs')
@@ -121,10 +183,9 @@ function createChapterImportRepository({ client = supabaseAdmin } = {}) {
   };
 }
 
+// Until 2026-08-01_add_resumable_chapter_imports.sql is applied, the table and its functions are absent.
 function isMissingChapterImportSchema(error) {
-  return error?.code === 'PGRST202'
-    || error?.code === 'PGRST205'
-    || /chapter_import_jobs|claim_chapter_import/i.test(error?.message || '');
+  return ['PGRST202', 'PGRST205', '42P01', '42883'].includes(error?.code);
 }
 
 module.exports = { createChapterImportRepository, isMissingChapterImportSchema };

@@ -8,25 +8,10 @@ const {
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
-  S3Client,
 } = require('@aws-sdk/client-s3');
 
-const { createPageStorageRef, getPrivatePagesBucketName } = require('../utils/pageStorage');
+const { createPageStorageRef, getPrivatePagesBucketName, r2Client } = require('../utils/pageStorage');
 const { ChapterImportError } = require('./chapterImportArchive');
-
-function createR2Client() {
-  return new S3Client({
-    region: 'auto',
-    endpoint: process.env.R2_ENDPOINT,
-    forcePathStyle: true,
-    credentials: process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY
-      ? {
-          accessKeyId: process.env.R2_ACCESS_KEY_ID,
-          secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-        }
-      : undefined,
-  });
-}
 
 function toNodeReadable(body) {
   if (!body) throw new ChapterImportError('EMPTY_STORAGE_OBJECT', 'Le stockage a renvoyé un objet vide.', { retryable: true });
@@ -45,7 +30,7 @@ function getChapterPageKey(jobId, pageNumber, extension) {
 }
 
 function createChapterImportStorage({
-  client = createR2Client(),
+  client = r2Client,
   bucket = getPrivatePagesBucketName(),
 } = {}) {
   if (!bucket) throw new Error('A private page bucket is required for chapter imports');
@@ -190,7 +175,6 @@ function createChapterImportStorage({
 
 module.exports = {
   createChapterImportStorage,
-  createR2Client,
   getChapterImportPrefix,
   getChapterPageKey,
 };
