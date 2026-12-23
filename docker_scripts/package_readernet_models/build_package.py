@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Build and validate the Hugging Face Poneglyph ReaderNet package."""
+"""Fuse the trained rankers, add the published detectors, validate and publish ReaderNet."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import os
 import shutil
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
@@ -16,20 +16,19 @@ import onnx
 import onnxruntime as ort
 
 
-ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = Path(__file__).resolve().parent / "hf_package"
-PANEL_RANKER = ROOT / "scripts/polygon_case_annotator/panel_order/polygon_panel_order.onnx"
-BUBBLE_RANKER = ROOT / "scripts/polygon_case_annotator/bubble_order/bubble_order.onnx"
-BUBBLE_DETECTOR = ROOT / "docker_scripts/package_one_shot_models/hf_package/bubble_detector.onnx"
-PANEL_DETECTOR = ROOT / "scripts/Yolo11-seg-Panel-Poneglyph/panel_detector.onnx"
+DOCKER_SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DOCKER_SCRIPTS))
+from common_training.artifacts import source_revision  # noqa: E402
+from common_training.publish_guard import publish_folder, select_files  # noqa: E402
 
-METRICS = {
-    "metrics/panel_order_metrics.json": ROOT / "scripts/polygon_case_annotator/panel_order/metrics.json",
-    "metrics/bubble_order_metrics.json": ROOT / "scripts/polygon_case_annotator/bubble_order/metrics.json",
-    "metrics/shared_detector_comparison.json": ROOT / "scripts/polygon_case_annotator/bubble_order/hf_pipeline_comparison.json",
-    "metrics/end_to_end_metrics.json": ROOT / "scripts/polygon_case_annotator/bubble_order/end_to_end_metrics.json",
-    "metrics/box_polygon_runtime_metrics.json": ROOT / "scripts/polygon_case_annotator/bubble_order/box_polygon_runtime_metrics.json",
-    "metrics/panel_detector_metrics.json": ROOT / "scripts/Yolo11-seg-Panel-Poneglyph/metrics_report.json",
+OUTPUT = Path(__file__).resolve().parent / "hf_package"
+RANKERS = DOCKER_SCRIPTS / "train_reading_order" / "outputs"
+REPOSITORY = "Remidesbois/poneglyph-readernet"
+# The detectors are trained elsewhere: they are taken from the published package.
+DETECTOR_REVISION = "0f3cc90737d90d8c3810b7397c923a2fc7be24e9"
+DETECTORS = {
+    "bubble_detector.onnx": "fa28ece56ba9e5ccf4361fbb4d2533e088906b0a0d1cd187c02422ba7d6f5688",
+    "panel_detector.onnx": "67a9b0128a49cf8c1c0a7e1907e0e943fdedcaedf0877894b0fb87d9283c597f",
 }
 
 
@@ -60,9 +59,9 @@ def model_info(path: Path) -> dict:
     }
 
 
-def build_ordering_model(destination: Path) -> None:
-    panel = onnx.compose.add_prefix(onnx.load(PANEL_RANKER), "panel_")
-    bubble = onnx.compose.add_prefix(onnx.load(BUBBLE_RANKER), "bubble_")
+def build_ordering_model(panel_ranker: Path, bubble_ranker: Path, destination: Path) -> None:
+    panel = onnx.compose.add_prefix(onnx.load(panel_ranker), "panel_")
+    bubble = onnx.compose.add_prefix(onnx.load(bubble_ranker), "bubble_")
     merged = onnx.compose.merge_models(panel, bubble, io_map=[])
     # The source exports both call their dynamic batch dimension "pairs". Once
     # merged, ONNX interprets equal symbolic names as equal dimensions even
@@ -84,8 +83,8 @@ def build_ordering_model(destination: Path) -> None:
         "bubble_feature_size": "102",
         "panel_decoding": "pairwise sigmoid Borda score descending",
         "bubble_decoding": "pairwise sigmoid Borda score descending within assigned panel",
-        "source_panel_sha256": sha256(PANEL_RANKER),
-        "source_bubble_sha256": sha256(BUBBLE_RANKER),
+        "source_panel_sha256": sha256(panel_ranker),
+        "source_bubble_sha256": sha256(bubble_ranker),
     }
     del merged.metadata_props[:]
     for key, value in metadata.items():
@@ -95,45 +94,32 @@ def build_ordering_model(destination: Path) -> None:
     onnx.save(merged, destination)
 
 
-def validate_parity(ordering_path: Path) -> dict:
+def validate_parity(panel_ranker: Path, bubble_ranker: Path, ordering_path: Path) -> dict:
+    """The fused graph must give the logits of the two source graphs."""
     rng = np.random.default_rng(42)
-    panel_features = rng.normal(size=(37, 96)).astype(np.float32)
-    bubble_features = rng.normal(size=(53, 102)).astype(np.float32)
-    panel_session = ort.InferenceSession(str(PANEL_RANKER), providers=["CPUExecutionProvider"])
-    bubble_session = ort.InferenceSession(str(BUBBLE_RANKER), providers=["CPUExecutionProvider"])
-    merged_session = ort.InferenceSession(str(ordering_path), providers=["CPUExecutionProvider"])
-
-    started = time.perf_counter()
-    expected_panel = panel_session.run(None, {"features": panel_features})[0]
-    expected_bubble = bubble_session.run(None, {"features": bubble_features})[0]
-    separate_ms = (time.perf_counter() - started) * 1000
-
-    started = time.perf_counter()
-    actual_panel, actual_bubble = merged_session.run(
-        None,
-        {"panel_features": panel_features, "bubble_features": bubble_features},
-    )
-    merged_ms = (time.perf_counter() - started) * 1000
-    panel_error = float(np.max(np.abs(expected_panel - actual_panel)))
-    bubble_error = float(np.max(np.abs(expected_bubble - actual_bubble)))
-    if panel_error > 1e-6 or bubble_error > 1e-6:
-        raise AssertionError(f"ONNX parity failed: panel={panel_error}, bubble={bubble_error}")
-    return {
-        "status": "passed",
-        "seed": 42,
-        "panel_rows": len(panel_features),
-        "bubble_rows": len(bubble_features),
-        "panel_max_abs_error": panel_error,
-        "bubble_max_abs_error": bubble_error,
-        "single_run_smoke_ms": merged_ms,
-        "two_source_runs_smoke_ms": separate_ms,
-        "note": "Timing is a local smoke measurement, not a stable cross-platform benchmark.",
+    features = {
+        "panel": rng.normal(size=(37, 96)).astype(np.float32),
+        "bubble": rng.normal(size=(53, 102)).astype(np.float32),
     }
+    merged = ort.InferenceSession(str(ordering_path), providers=["CPUExecutionProvider"])
+    actual = merged.run(["panel_logits", "bubble_logits"], {f"{head}_features": rows for head, rows in features.items()})
+    report = {"status": "passed", "seed": 42}
+    for (head, rows), source, logits in zip(features.items(), (panel_ranker, bubble_ranker), actual):
+        session = ort.InferenceSession(str(source), providers=["CPUExecutionProvider"])
+        error = float(np.max(np.abs(session.run(None, {"features": rows})[0] - logits)))
+        if error > 1e-6:
+            raise RuntimeError(f"ONNX parity failed for {head}: {error}")
+        report |= {f"{head}_rows": len(rows), f"{head}_max_abs_error": error}
+    return report
 
 
-def write_readme(path: Path) -> None:
-    path.write_text(
-        """---
+def split_line(name: str, report: dict) -> str:
+    cells = [f"{report[split]['exact']}/{report[split]['groups']}" if split in report else "–" for split in ("val", "test")]
+    return f"| {name} | {cells[0]} | {cells[1]} |"
+
+
+def model_card(metrics: dict[str, dict]) -> str:
+    return f"""---
 license: agpl-3.0
 library_name: onnxruntime
 tags:
@@ -153,10 +139,10 @@ ReaderNet is the browser inference bundle used by Poneglyph to detect speech bub
 
 - `bubble_detector.onnx`: YOLO26n end-to-end speech-bubble detector, input `1×3×800×800`, output `1×300×6`.
 - `panel_detector.onnx`: YOLO11n-seg panel detector, input `1×3×1504×1504`; the web application uses its NMS boxes and represents them as four-point rectangular polygons for the ordering features.
-- `ordering.onnx`: one ONNX graph/session containing two independent MLP heads: `panel_features[*,96] → panel_logits[*]` and `bubble_features[*,102] → bubble_logits[*]`.
-- `model_manifest.json`: immutable hashes, tensor contracts and provenance.
+- `ordering.onnx`: one ONNX graph containing two independent MLP heads: `panel_features[*,96] → panel_logits[*]` and `bubble_features[*,102] → bubble_logits[*]`.
+- `model_manifest.json`: hashes, tensor contracts and provenance.
 - `parity_report.json`: source-versus-fused ONNX numerical parity.
-- `metrics/`: training, shared-detector comparison and end-to-end reports.
+- `metrics/`: ordering metrics of both heads.
 
 ## Runtime algorithm
 
@@ -166,70 +152,84 @@ ReaderNet is the browser inference bundle used by Poneglyph to detect speech bub
 4. Batch all directed bubble pairs across panels into the bubble head.
 5. Rank bubbles independently inside each panel. There is no global bubble sorter.
 
-The two rankers were fused to reduce model downloads and ONNX Runtime session setup. They remain independent heads so their predictions are numerically identical to the original ONNX exports.
+## Ordering with annotated geometry
 
-## Reported validation
+Groups in the exact reading order. Validation also selected the checkpoints: only the test column is an independent estimate.
 
-- Panel ordering with annotated polygons: 51/51 validation pages exact (100%).
-- Bubble ordering with a shared `bubble_detector.onnx` and shared annotated panels: 132/138 exact multi-bubble panels (95.65%), versus 127/138 (92.03%) for the previous published pipeline.
-- Browser-compatible bounding rectangles represented as four-point polygons: panel order 51/51 exact pages (100%); bubble order 131/139 exact multi-bubble panels (94.24%).
-- End-to-end with predicted panels and reference bubble boxes: 125/139 exact multi-bubble panels (89.93%); bubble-to-panel assignment accuracy 428/438 (97.72%).
+| Head | Validation | Test |
+| --- | ---: | ---: |
+{split_line("Pages, panel order", metrics["panel"])}
+{split_line("Panels with several bubbles, bubble order", metrics["bubble"])}
 
-See the JSON reports for datasets, splits, protocols and full metrics. Detector artifacts exported by Ultralytics are distributed under AGPL-3.0; see Ultralytics licensing terms for deployment obligations.
-""",
-        encoding="utf-8",
-    )
+Training pages and annotations are not published. Detector artifacts exported by Ultralytics are distributed under AGPL-3.0; see Ultralytics licensing terms for deployment obligations.
+"""
 
 
-def main() -> None:
-    generated_metric = METRICS["metrics/box_polygon_runtime_metrics.json"]
-    required = [
-        PANEL_RANKER,
-        BUBBLE_RANKER,
-        BUBBLE_DETECTOR,
-        PANEL_DETECTOR,
-        *(path for path in METRICS.values() if path != generated_metric),
-    ]
-    missing = [str(path) for path in required if not path.is_file()]
-    if missing:
-        raise FileNotFoundError("Missing ReaderNet sources:\n" + "\n".join(missing))
+def fetch_detectors(destination: Path) -> None:
+    from huggingface_hub import hf_hub_download
 
-    if OUTPUT.exists():
-        shutil.rmtree(OUTPUT)
-    (OUTPUT / "metrics").mkdir(parents=True)
-    shutil.copy2(BUBBLE_DETECTOR, OUTPUT / "bubble_detector.onnx")
-    shutil.copy2(PANEL_DETECTOR, OUTPUT / "panel_detector.onnx")
-    build_ordering_model(OUTPUT / "ordering.onnx")
-    subprocess.run(
-        [sys.executable, str(Path(__file__).resolve().parent / "validate_box_polygon_runtime.py")],
-        cwd=ROOT,
-        check=True,
-    )
-    for relative, source in METRICS.items():
-        shutil.copy2(source, OUTPUT / relative)
-    write_readme(OUTPUT / "README.md")
+    # An expired cached login must not break a public download.
+    token = os.getenv("HF_TOKEN") or False
+    for name, expected in DETECTORS.items():
+        source = Path(hf_hub_download(REPOSITORY, name, revision=DETECTOR_REVISION, token=token))
+        if sha256(source) != expected:
+            raise RuntimeError(f"Unexpected SHA-256 for {name}")
+        shutil.copy2(source, destination / name)
 
-    parity = validate_parity(OUTPUT / "ordering.onnx")
-    (OUTPUT / "parity_report.json").write_text(json.dumps(parity, indent=2) + "\n", encoding="utf-8")
-    artifacts = {}
-    for path in sorted(OUTPUT.rglob("*")):
-        if path.is_file() and path.name != "model_manifest.json":
-            relative = path.relative_to(OUTPUT).as_posix()
-            artifacts[relative] = model_info(path) if path.suffix == ".onnx" else {
-                "bytes": path.stat().st_size,
-                "sha256": sha256(path),
-            }
+
+def build(rankers: Path, output: Path) -> dict:
+    sources = {head: rankers / f"{head}_order" / f"{head}_order.onnx" for head in ("panel", "bubble")}
+    reports = {head: path.with_name("metrics.json") for head, path in sources.items()}
+    if missing := [str(path) for path in (*sources.values(), *reports.values()) if not path.is_file()]:
+        raise FileNotFoundError("Run train_reading_order/train_rankers.py first, missing:\n" + "\n".join(missing))
+    if output.exists():
+        shutil.rmtree(output)
+    (output / "metrics").mkdir(parents=True)
+    fetch_detectors(output)
+    build_ordering_model(sources["panel"], sources["bubble"], output / "ordering.onnx")
+    parity = validate_parity(sources["panel"], sources["bubble"], output / "ordering.onnx")
+    (output / "parity_report.json").write_text(json.dumps(parity, indent=2) + "\n", encoding="utf-8")
+    metrics = {head: json.loads(path.read_text(encoding="utf-8")) for head, path in reports.items()}
+    for head, path in reports.items():
+        shutil.copy2(path, output / "metrics" / f"{head}_order_metrics.json")
+    (output / "README.md").write_text(model_card(metrics), encoding="utf-8")
+    artifacts = {
+        path.relative_to(output).as_posix(): model_info(path) if path.suffix == ".onnx" else {
+            "bytes": path.stat().st_size, "sha256": sha256(path),
+        }
+        for path in sorted(output.rglob("*")) if path.is_file()
+    }
     manifest = {
         "schema_version": 1,
-        "repository": "Remidesbois/poneglyph-readernet",
+        "repository": REPOSITORY,
+        "source_revision": source_revision(),
+        "detector_revision": DETECTOR_REVISION,
         "runtime": {
             "ordering": "panel-constrained; no global bubble ordering",
             "panel_polygon_representation": "detector bounding box as a four-point polygon",
         },
         "artifacts": artifacts,
     }
-    (OUTPUT / "model_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"output": str(OUTPUT), "parity": parity, "files": len(artifacts) + 1}, indent=2))
+    (output / "model_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return parity
+
+
+PUBLISHED = ("model_manifest.json", "parity_report.json", "metrics/*.json")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rankers", type=Path, default=RANKERS)
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--publish", action="store_true", help=f"upload the package to {REPOSITORY} (HF_TOKEN)")
+    args = parser.parse_args()
+    parity = build(args.rankers, args.output)
+    print(json.dumps({"output": str(args.output), "parity": parity, "files": select_files(args.output, PUBLISHED)}, indent=2))
+    if args.publish:
+        from huggingface_hub import HfApi
+
+        commit = publish_folder(HfApi(), args.output, REPOSITORY, "Update the ReaderNet package", extra=PUBLISHED)
+        print(f"Published {commit.oid}: pin this revision in packages/shared/src/model-registry.json")
 
 
 if __name__ == "__main__":

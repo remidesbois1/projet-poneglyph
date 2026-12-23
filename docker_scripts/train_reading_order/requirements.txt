@@ -1,4 +1,4 @@
-scikit-learn
-joblib
-onnx
-onnxruntime
+numpy>=1.26
+onnx>=1.16
+onnxruntime>=1.20
+torch>=2.6
