@@ -1,127 +1,60 @@
 require('node:dns').setDefaultResultOrder('ipv4first');
-const express = require('express');
-const cors = require('cors');
 require('dotenv').config();
-const { parseTrustedProxyCidrs } = require('./config/trustedProxy');
 
-const app = express();
+const { loadEnv } = require('./config/env');
+const { createShutdown } = require('./utils/gracefulShutdown');
+const { captureConsole, logger } = require('./utils/logger');
 
-// Trust proxy is required if running behind a reverse proxy (like Nginx, Heroku, Vercel, Supabase)
-// to correctly identify the client IP for rate limiting and blocking.
-app.set('trust proxy', process.env.TRUSTED_PROXY_CIDRS ? parseTrustedProxyCidrs(process.env.TRUSTED_PROXY_CIDRS) : 1);
+// A chapter archive can weigh 512 MB; Node cuts a request received in more than 5 minutes by default.
+const REQUEST_TIMEOUT_MS = 30 * 60 * 1000;
 
-const allowedOrigins = [
-  'https://onepiece-index.com',
-  'https://www.onepiece-index.com',
-  'https://poneglyph.fr',
-  'https://www.poneglyph.fr',
-];
+function startServer(env) {
+  // Loaded after validation: these modules read the environment when they are required.
+  const { createApp } = require('./app');
+  const { startChapterImportWorker } = require('./jobs/chapterImportWorker');
+  const { embeddingBackfills } = require('./jobs/embeddingBackfill');
 
-if (process.env.NODE_ENV !== 'production') {
-  allowedOrigins.push('http://localhost:5173', 'http://localhost:3000');
-}
-
-if (process.env.ALLOWED_ORIGINS) {
-  allowedOrigins.push(...process.env.ALLOWED_ORIGINS.split(','));
-}
-
-app.use(cors({ origin: allowedOrigins, credentials: true }));
-
-const { createLoginClient } = require('./config/supabaseClient');
-const { globalLimiter, statsLimiter, publicLimiter, loginLimiter } = require('./middleware/rateLimits').createRateLimiters();
-app.use(globalLimiter);
-
-const PORT = process.env.PORT || 3001;
-
-const tomeRoutes = require('./routes/tomeRoutes');
-const chapitreRoutes = require('./routes/chapitreRoutes');
-const pageRoutes = require('./routes/pageRoutes');
-const bulleRoutes = require('./routes/bulleRoutes');
-const searchRoutes = require('./routes/searchRoutes');
-const adminRoutes = require('./routes/adminRoutes');
-const moderationRoutes = require('./routes/moderationRoutes');
-const analysisRoutes = require('./routes/analysisRoutes');
-const userRoutes = require('./routes/userRoutes');
-const statRoutes = require('./routes/statsRoutes')
-const mangaRoutes = require('./routes/mangaRoutes');
-const coverRoutes = require('./routes/coverRoutes');
-const publicRoutes = require('./routes/v1/publicRoutes');
-const publicV2Routes = require('./routes/v2/publicRoutes');
-const { requestLogger } = require('./middleware/requestLogger');
-const { startChapterImportWorker } = require('./jobs/chapterImportWorker');
-const { publicApiSpec } = require('./openapi/publicApi');
-
-
-
-app.use(express.json({ limit: '1mb' }));
-
-app.use(requestLogger);
-
-app.get('/', (req, res) => {
-  res.status(200).json({
-    message: "API Projet Poneglyph fonctionnelle.",
-    timestamp: new Date().toISOString()
+  const server = createApp({ env }).listen(env.port, () => {
+    logger.info('server_started', { port: env.port, commit: env.commit });
   });
-});
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
 
-app.post('/api/login', loginLimiter, async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ error: 'Email et mot de passe requis.' });
-  try {
-    const { data, error } = await createLoginClient().auth.signInWithPassword({ email, password });
-    if (error) return res.status(401).json({ error: error.message });
-    res.json({ session: data.session });
-  } catch {
-    res.status(500).json({ error: 'Erreur serveur.' });
+  let chapterImportWorker = null;
+  if (env.chapterImportWorkerEnabled) {
+    try {
+      chapterImportWorker = startChapterImportWorker();
+    } catch (error) {
+      // Imports need a page bucket, which a development environment may not have.
+      logger.error('chapter_import_worker_unavailable', { error });
+    }
   }
-});
 
-app.use('/api/tomes', tomeRoutes);
-app.use('/api/chapitres', chapitreRoutes);
-app.use('/api/pages', pageRoutes);
-app.use('/api/bulles', bulleRoutes);
-app.use('/api/search', searchRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/ocr-batches', require('./routes/ocrBatchRoutes').createOcrBatchRouter());
-app.use('/api/moderation', moderationRoutes);
-app.use('/api/analyse', analysisRoutes);
-app.use('/api/user', userRoutes);
-app.use('/api/stats', statsLimiter, statRoutes);
-app.use('/api/mangas', mangaRoutes);
-app.use('/api/covers', coverRoutes);
+  const shutdown = createShutdown({
+    server,
+    stopBackgroundWork: () => Promise.all([chapterImportWorker?.stop(), embeddingBackfills.stopAll()]),
+  });
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  // The state of the process is unknown after this: finish the current requests, then let Docker restart it.
+  process.on('uncaughtException', (error) => {
+    logger.error('uncaught_exception', { error });
+    shutdown('uncaughtException', 1);
+  });
+}
 
-// Public API v1
-app.get('/openapi.json', publicLimiter, (req, res) => {
-  res.set('Cache-Control', 'public, max-age=300');
-  res.json(publicApiSpec);
-});
-app.use('/v1', publicLimiter, publicRoutes);
-app.use('/v2', publicLimiter, publicV2Routes);
-
-const server = app.listen(PORT, () => {
-  console.log(`Serveur démarré, port : ${PORT}`);
-});
-
-let chapterImportWorker = null;
-if (process.env.CHAPTER_IMPORT_WORKER_ENABLED !== 'false') {
+function main() {
+  let env;
   try {
-    chapterImportWorker = startChapterImportWorker();
+    env = loadEnv();
   } catch (error) {
-    console.error('[ChapterImportWorker] Unable to start:', error);
+    logger.error('invalid_environment', { problems: error.problems });
+    process.exitCode = 1;
+    return;
   }
+  if (env.isProduction) captureConsole();
+  if (env.missingRecommended.length > 0) logger.warn('environment_incomplete', { missing: env.missingRecommended });
+  process.on('unhandledRejection', (error) => logger.error('unhandled_rejection', { error }));
+  startServer(env);
 }
 
-let shuttingDown = false;
-function shutdown(signal) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`[Server] ${signal} received, stopping background work.`);
-  chapterImportWorker?.stop();
-  server.close((error) => {
-    if (error) console.error('[Server] Shutdown failed:', error);
-    process.exitCode = error ? 1 : 0;
-  });
-}
-
-process.once('SIGINT', () => shutdown('SIGINT'));
-process.once('SIGTERM', () => shutdown('SIGTERM'));
+if (require.main === module) main();

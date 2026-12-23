@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { logger } = require('../utils/logger');
+const { requestContext } = require('../utils/requestContext');
 
 function safeRequestPath(req) {
   const routePath = req.route?.path;
@@ -12,8 +13,8 @@ function safeRequestPath(req) {
 
 function requestLogger(req, res, next) {
   const startedAt = process.hrtime.bigint();
-  req.id = typeof req.id === 'string' && req.id ? req.id : crypto.randomUUID();
-  res?.setHeader?.('X-Request-ID', req.id);
+  req.id = crypto.randomUUID();
+  res.setHeader('X-Request-ID', req.id);
 
   let logged = false;
   const writeCompletion = () => {
@@ -22,20 +23,18 @@ function requestLogger(req, res, next) {
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
     logger.info('http_request_completed', {
       request_id: req.id,
-      method: String(req.method || 'UNKNOWN').toUpperCase(),
+      method: req.method,
       path: safeRequestPath(req),
-      status: Number(res?.statusCode) || 0,
+      status: res.statusCode,
+      // The client left before the end of the response.
+      aborted: res.writableFinished ? undefined : true,
       duration_ms: Number(durationMs.toFixed(2)),
     });
   };
 
-  if (typeof res?.once === 'function') {
-    res.once('finish', writeCompletion);
-    res.once('close', writeCompletion);
-  } else {
-    writeCompletion();
-  }
-  next();
+  res.once('finish', writeCompletion);
+  res.once('close', writeCompletion);
+  requestContext.run({ requestId: req.id }, next);
 }
 
 module.exports = { requestLogger, safeRequestPath };
