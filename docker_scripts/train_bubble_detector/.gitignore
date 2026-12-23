@@ -1,0 +1,7 @@
+.venv/
+experiments/
+dataset/
+runs/
+Ultralytics/
+*.log
+old_model_nano.onnx

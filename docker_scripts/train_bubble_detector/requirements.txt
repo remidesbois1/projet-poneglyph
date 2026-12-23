@@ -1,4 +1,4 @@
-ultralytics>=8.4.0
+ultralytics==8.4.183
 supabase
 python-dotenv
 requests
@@ -11,3 +11,7 @@ pyyaml
 scikit-learn
 tqdm
 pillow-avif-plugin
+boto3
+onnxslim>=0.1.98
+reportlab
+psutil>=5.9
