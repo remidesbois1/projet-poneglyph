@@ -51,7 +51,7 @@ def fetch_all_bubbles(supabase: Client):
     offset = 0
     while True:
         response = (
-            supabase.table("bulles")
+            supabase.table("ocr_training_bubbles")
             .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
             .eq("statut", "Validé")
             .range(offset, offset + page_size - 1)

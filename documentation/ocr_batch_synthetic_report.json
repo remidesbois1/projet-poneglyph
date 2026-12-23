@@ -1,0 +1,591 @@
+{
+  "synthetic": true,
+  "calibration": "UNMEASURED — SYNTHETIC FUNCTIONAL FIXTURE",
+  "overlap": "synthetic; no real calibration",
+  "normalization": "NFC and whitespace; case/punctuation preserved",
+  "reports": {
+    "test:unanimous": {
+      "regions": 4,
+      "exactMatch": {
+        "numerator": 2,
+        "denominator": 4
+      },
+      "cer": {
+        "edits": 2,
+        "characters": 4,
+        "rate": 0.5
+      },
+      "wer": {
+        "edits": 2,
+        "words": 4,
+        "rate": 0.5
+      },
+      "autoAcceptanceCoverage": {
+        "numerator": 1,
+        "denominator": 4
+      },
+      "wrongAutoAccept": {
+        "numerator": 1,
+        "denominator": 1
+      },
+      "disagreementRecall": {
+        "numerator": 1,
+        "denominator": 2
+      },
+      "unresolved": 3,
+      "minorityOnlyCorrect": [
+        "minority"
+      ],
+      "wrongUnanimous": [
+        "wrong-unanimous"
+      ],
+      "breakdown": {
+        "ensemble": {
+          "fake-0@synthetic-v1+fake-1@synthetic-v1+fake-2@synthetic-v1+fake-3@synthetic-v1+fake-4@synthetic-v1": {
+            "regions": 4,
+            "exactMatch": {
+              "numerator": 2,
+              "denominator": 4
+            },
+            "cer": {
+              "edits": 2,
+              "characters": 4,
+              "rate": 0.5
+            },
+            "wer": {
+              "edits": 2,
+              "words": 4,
+              "rate": 0.5
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 1,
+              "denominator": 4
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "unresolved": 3,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          }
+        },
+        "pattern": {
+          "4-1/5": {
+            "regions": 2,
+            "exactMatch": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 2,
+              "rate": 0.5
+            },
+            "wer": {
+              "edits": 1,
+              "words": 2,
+              "rate": 0.5
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "wrongAutoAccept": {
+              "numerator": 0,
+              "denominator": 0
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "unresolved": 2,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": []
+          },
+          "5/5": {
+            "regions": 1,
+            "exactMatch": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 1,
+              "rate": 1
+            },
+            "wer": {
+              "edits": 1,
+              "words": 1,
+              "rate": 1
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "disagreementRecall": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "unresolved": 0,
+            "minorityOnlyCorrect": [],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          },
+          "4/5": {
+            "regions": 1,
+            "exactMatch": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "cer": {
+              "edits": 0,
+              "characters": 1,
+              "rate": 0
+            },
+            "wer": {
+              "edits": 0,
+              "words": 1,
+              "rate": 0
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "wrongAutoAccept": {
+              "numerator": 0,
+              "denominator": 0
+            },
+            "disagreementRecall": {
+              "numerator": 0,
+              "denominator": 0
+            },
+            "unresolved": 1,
+            "minorityOnlyCorrect": [],
+            "wrongUnanimous": []
+          }
+        },
+        "coalition": {
+          "fake-0+fake-1+fake-2+fake-3 [family-0+family-1+family-2]": {
+            "regions": 3,
+            "exactMatch": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 3,
+              "rate": 0.3333333333333333
+            },
+            "wer": {
+              "edits": 1,
+              "words": 3,
+              "rate": 0.3333333333333333
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 0,
+              "denominator": 3
+            },
+            "wrongAutoAccept": {
+              "numerator": 0,
+              "denominator": 0
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "unresolved": 3,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": []
+          },
+          "fake-0+fake-1+fake-2+fake-3+fake-4 [family-0+family-1+family-2]": {
+            "regions": 1,
+            "exactMatch": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 1,
+              "rate": 1
+            },
+            "wer": {
+              "edits": 1,
+              "words": 1,
+              "rate": 1
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "disagreementRecall": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "unresolved": 0,
+            "minorityOnlyCorrect": [],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          }
+        },
+        "characteristics": {
+          "{\"unknown\":true}": {
+            "regions": 4,
+            "exactMatch": {
+              "numerator": 2,
+              "denominator": 4
+            },
+            "cer": {
+              "edits": 2,
+              "characters": 4,
+              "rate": 0.5
+            },
+            "wer": {
+              "edits": 2,
+              "words": 4,
+              "rate": 0.5
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 1,
+              "denominator": 4
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "unresolved": 3,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          }
+        }
+      },
+      "uncertainty": {
+        "method": "not estimated",
+        "reason": "Fewer than five independent chapters; no safety claim."
+      }
+    },
+    "test:supermajority": {
+      "regions": 4,
+      "exactMatch": {
+        "numerator": 2,
+        "denominator": 4
+      },
+      "cer": {
+        "edits": 2,
+        "characters": 4,
+        "rate": 0.5
+      },
+      "wer": {
+        "edits": 2,
+        "words": 4,
+        "rate": 0.5
+      },
+      "autoAcceptanceCoverage": {
+        "numerator": 3,
+        "denominator": 4
+      },
+      "wrongAutoAccept": {
+        "numerator": 2,
+        "denominator": 3
+      },
+      "disagreementRecall": {
+        "numerator": 1,
+        "denominator": 2
+      },
+      "unresolved": 1,
+      "minorityOnlyCorrect": [
+        "minority"
+      ],
+      "wrongUnanimous": [
+        "wrong-unanimous"
+      ],
+      "breakdown": {
+        "ensemble": {
+          "fake-0@synthetic-v1+fake-1@synthetic-v1+fake-2@synthetic-v1+fake-3@synthetic-v1+fake-4@synthetic-v1": {
+            "regions": 4,
+            "exactMatch": {
+              "numerator": 2,
+              "denominator": 4
+            },
+            "cer": {
+              "edits": 2,
+              "characters": 4,
+              "rate": 0.5
+            },
+            "wer": {
+              "edits": 2,
+              "words": 4,
+              "rate": 0.5
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 3,
+              "denominator": 4
+            },
+            "wrongAutoAccept": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "unresolved": 1,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          }
+        },
+        "pattern": {
+          "4-1/5": {
+            "regions": 2,
+            "exactMatch": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 2,
+              "rate": 0.5
+            },
+            "wer": {
+              "edits": 1,
+              "words": 2,
+              "rate": 0.5
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "unresolved": 0,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": []
+          },
+          "5/5": {
+            "regions": 1,
+            "exactMatch": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 1,
+              "rate": 1
+            },
+            "wer": {
+              "edits": 1,
+              "words": 1,
+              "rate": 1
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "disagreementRecall": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "unresolved": 0,
+            "minorityOnlyCorrect": [],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          },
+          "4/5": {
+            "regions": 1,
+            "exactMatch": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "cer": {
+              "edits": 0,
+              "characters": 1,
+              "rate": 0
+            },
+            "wer": {
+              "edits": 0,
+              "words": 1,
+              "rate": 0
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "wrongAutoAccept": {
+              "numerator": 0,
+              "denominator": 0
+            },
+            "disagreementRecall": {
+              "numerator": 0,
+              "denominator": 0
+            },
+            "unresolved": 1,
+            "minorityOnlyCorrect": [],
+            "wrongUnanimous": []
+          }
+        },
+        "coalition": {
+          "fake-0+fake-1+fake-2+fake-3 [family-0+family-1+family-2]": {
+            "regions": 3,
+            "exactMatch": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 3,
+              "rate": 0.3333333333333333
+            },
+            "wer": {
+              "edits": 1,
+              "words": 3,
+              "rate": 0.3333333333333333
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "unresolved": 1,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": []
+          },
+          "fake-0+fake-1+fake-2+fake-3+fake-4 [family-0+family-1+family-2]": {
+            "regions": 1,
+            "exactMatch": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "cer": {
+              "edits": 1,
+              "characters": 1,
+              "rate": 1
+            },
+            "wer": {
+              "edits": 1,
+              "words": 1,
+              "rate": 1
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "wrongAutoAccept": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "disagreementRecall": {
+              "numerator": 0,
+              "denominator": 1
+            },
+            "unresolved": 0,
+            "minorityOnlyCorrect": [],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          }
+        },
+        "characteristics": {
+          "{\"unknown\":true}": {
+            "regions": 4,
+            "exactMatch": {
+              "numerator": 2,
+              "denominator": 4
+            },
+            "cer": {
+              "edits": 2,
+              "characters": 4,
+              "rate": 0.5
+            },
+            "wer": {
+              "edits": 2,
+              "words": 4,
+              "rate": 0.5
+            },
+            "autoAcceptanceCoverage": {
+              "numerator": 3,
+              "denominator": 4
+            },
+            "wrongAutoAccept": {
+              "numerator": 2,
+              "denominator": 3
+            },
+            "disagreementRecall": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "unresolved": 1,
+            "minorityOnlyCorrect": [
+              "minority"
+            ],
+            "wrongUnanimous": [
+              "wrong-unanimous"
+            ]
+          }
+        }
+      },
+      "uncertainty": {
+        "method": "not estimated",
+        "reason": "Fewer than five independent chapters; no safety claim."
+      }
+    }
+  },
+  "coverage": "unmeasured",
+  "readingOrder": "unmeasured",
+  "humanReviewTime": "unmeasured"
+}

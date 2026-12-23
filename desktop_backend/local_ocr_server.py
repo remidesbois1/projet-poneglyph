@@ -1610,6 +1610,7 @@ def model_status_payload(model_key: str = DEFAULT_MODEL_KEY):
     return {
         "installed": installed,
         "artifact_revision": model_registry_entry(model_key)["revision"],
+        "unsafe_model_override": configuration_error is not None or model_uses_unsafe_dir_override(model_key),
         "loaded": loaded,
         "loading": state["loading"],
         "ready": installed and loaded and not state["loading"] and status_error is None,
@@ -1671,6 +1672,15 @@ def decode_image_request(request: OcrRequest):
 def runtime_metadata_payload(model_key: str):
     state = get_model_state(model_key)
     return {
+        "artifact_revision": model_registry_entry(model_key)["revision"],
+        "max_new_tokens": get_max_new_tokens(model_key),
+        # Older/alternate generation engines may not expose termination metadata.
+        "truncated": (
+            (True if state["last_generation_profile"]["generated_tokens"] >= get_max_new_tokens(model_key) else None)
+            if isinstance(state.get("last_generation_profile"), dict)
+            and isinstance(state["last_generation_profile"].get("generated_tokens"), int)
+            else None
+        ),
         "device": state["device"],
         "dtype": dtype_name(state["dtype"]) if state["dtype"] is not None else None,
         "active_backend": state["active_backend"] or BACKEND_NOT_LOADED,
@@ -1910,6 +1920,18 @@ def model_load(model_key: str = DEFAULT_MODEL_KEY):
             status = {"error": str(exc)}
         status["error"] = str(exc)
         return JSONResponse(status_code=500, content=status)
+
+
+@app.post("/model/unload")
+def model_unload():
+    """Release resident weights between batch passes under the existing inference lock."""
+    with inference_lock:
+        loaded = any(state.get("model") is not None for state in model_states.values())
+        for state in model_states.values():
+            clear_loaded_model_state(state)
+        if loaded:
+            clear_torch_cache(get_torch())
+    return {"ok": True}
 
 
 @app.post("/model/download")

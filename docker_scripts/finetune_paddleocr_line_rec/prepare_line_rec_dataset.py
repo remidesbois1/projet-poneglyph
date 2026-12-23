@@ -308,7 +308,7 @@ def fetch_all_bubbles(client: Client, page_size: int, status_value: str) -> list
     offset = 0
     while True:
         response = (
-            client.table("bulles")
+            client.table("ocr_training_bubbles")
             .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
             .eq("statut", status_value)
             .range(offset, offset + page_size - 1)

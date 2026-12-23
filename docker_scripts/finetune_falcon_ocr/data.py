@@ -120,7 +120,7 @@ def export_dataset(config):
     offset = 0
     while True:
         batch = (
-            client.table("bulles")
+            client.table("ocr_training_bubbles")
             .select("id,x,y,w,h,texte_propose,id_page,pages(url_image)")
             .eq("statut", "Validé")
             .order("id")

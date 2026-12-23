@@ -152,7 +152,7 @@ def fetch_all_bubbles(supabase: Client):
 
     while True:
         response = (
-            supabase.table("bulles")
+            supabase.table("ocr_training_bubbles")
             .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
             .eq("statut", STATUS_VALUE)
             .range(offset, offset + SUPABASE_PAGE_SIZE - 1)
@@ -582,7 +582,7 @@ def main():
 
     report = {
         "dataset_dir": str(OUTPUT_DIR),
-        "source_table": "bulles",
+        "source_table": "ocr_training_bubbles", "legacy_provenance": "unknown",
         "status_value": STATUS_VALUE,
         "random_seed": RANDOM_SEED,
         "val_size": VAL_SIZE,

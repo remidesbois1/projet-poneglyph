@@ -52,7 +52,7 @@ async function main() {
   else {
     bubbles = [];
     for (let offset = 0; ; offset += 1000) {
-      const response = await db.from('bulles').select('id,x,y,w,h,texte_propose,id_page,order,pages(url_image)').eq('statut', 'Valid\u00e9').order('id').range(offset, offset + 999);
+      const response = await db.from('ocr_training_bubbles').select('id,x,y,w,h,texte_propose,id_page,order,pages(url_image)').eq('statut', 'Valid\u00e9').order('id').range(offset, offset + 999);
       if (response.error) throw new Error(`Supabase read: ${response.error.message}`);
       bubbles.push(...response.data);
       if (response.data.length < 1000) break;

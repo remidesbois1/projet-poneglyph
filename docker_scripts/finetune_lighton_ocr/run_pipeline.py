@@ -174,7 +174,7 @@ def check_supabase_access():
     status_value = os.getenv("LIGHTON_STATUS_VALUE", "Valid\u00e9")
     client = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     response = (
-        client.table("bulles")
+        client.table("ocr_training_bubbles")
         .select("id, x, y, w, h, texte_propose, id_page, pages(url_image)")
         .eq("statut", status_value)
         .limit(1)

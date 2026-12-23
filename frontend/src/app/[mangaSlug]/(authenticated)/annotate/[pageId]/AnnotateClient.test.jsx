@@ -14,6 +14,7 @@ import {
     getBubblesForPage,
     getPages,
     updatePageStatus,
+    reorderBubbles,
 } from '@/lib/api';
 import AnnotateClient from './AnnotateClient';
 
@@ -59,7 +60,16 @@ vi.mock('@/components/AnnotateCanvas', () => {
     }
     return { default: MockAnnotateCanvas };
 });
-vi.mock('@/components/AnnotateAnnotationSidebar', () => ({ default: () => <div data-testid="annotation-sidebar" /> }));
+vi.mock('@/components/AnnotateAnnotationSidebar', () => ({
+    default: ({ existingBubbles, handleDragEnd, canReorder }) => (
+        <div data-testid="annotation-sidebar">
+            <span data-testid="bubble-order">{existingBubbles.map(b => `${b.id}:${b.order}`).join(',')}</span>
+            <button disabled={!canReorder} onClick={() => handleDragEnd({
+                active: { id: existingBubbles[0]?.id }, over: { id: existingBubbles[1]?.id },
+            })}>Déplacer la première bulle</button>
+        </div>
+    ),
+}));
 vi.mock('@/components/AnnotateEditorDialog', () => ({ default: () => null }));
 vi.mock('@/components/AnnotateMetadataModal', () => ({ default: () => null }));
 vi.mock('@/components/ui/dialog', () => ({
@@ -246,5 +256,34 @@ describe('AnnotateClient async states', () => {
         await waitFor(() => expect(screen.getByText('editor-page-2-not_started')).toBeInTheDocument());
         expect(screen.queryByText('editor-page-1-completed')).not.toBeInTheDocument();
         expect(updatePageStatus).toHaveBeenCalledWith('1', 'completed');
+    });
+
+    it('persists moderated bubble order once under StrictMode and updates local order numbers', async () => {
+        getPageById.mockResolvedValue({ data: { ...pageOne, statut: 'completed' } });
+        getBubblesForPage.mockResolvedValue({ data: [
+            { id: 11, order: 1, statut: 'Validé' }, { id: 12, order: 2, statut: 'Proposé' },
+        ] });
+        const request = deferred();
+        reorderBubbles.mockReturnValue(request.promise);
+        render(<React.StrictMode><AnnotateClient /></React.StrictMode>);
+        expect(await screen.findByText('editor-page-1-completed')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByTestId('bubble-order')).toHaveTextContent('11:1,12:2'));
+        fireEvent.click(screen.getByRole('button', { name: 'Déplacer la première bulle' }));
+        expect(reorderBubbles).toHaveBeenCalledExactlyOnceWith('1', [{ id: 12, order: 1 }, { id: 11, order: 2 }]);
+        expect(screen.getByTestId('bubble-order')).toHaveTextContent('12:1,11:2');
+        expect(screen.getByRole('button', { name: 'Déplacer la première bulle' })).toBeDisabled();
+        request.resolve({ data: {} });
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Déplacer la première bulle' })).toBeEnabled());
+    });
+
+    it('reloads authoritative order if persistence fails', async () => {
+        const bubbles = [{ id: 11, order: 1 }, { id: 12, order: 2 }];
+        getBubblesForPage.mockResolvedValue({ data: bubbles });
+        reorderBubbles.mockRejectedValue(new Error('Conflict'));
+        render(<AnnotateClient />);
+        await waitFor(() => expect(screen.getByTestId('bubble-order')).toHaveTextContent('11:1,12:2'));
+        fireEvent.click(screen.getByRole('button', { name: 'Déplacer la première bulle' }));
+        await waitFor(() => expect(getBubblesForPage.mock.calls.filter(([id]) => String(id) === '1')).toHaveLength(2));
+        await waitFor(() => expect(screen.getByTestId('bubble-order')).toHaveTextContent('11:1,12:2'));
     });
 });

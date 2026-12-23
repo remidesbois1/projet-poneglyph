@@ -155,7 +155,9 @@ export default function AnnotatePage() {
     const [chapterPages, setChapterPages] = useState([]);
     const [navContext, setNavContext] = useState({ prev: null, next: null });
     const [isMobile, setIsMobile] = useState(false);
-    const canReorder = canReorderBubbles({ page, user, role, isGuest, bubbles: existingBubbles });
+    const [isReordering, setIsReordering] = useState(false);
+    const canReorder = bubblesLoadStatus === RESOURCE_STATUS.READY && !isReordering
+        && canReorderBubbles({ page, user, role, isGuest, bubbles: existingBubbles });
     const canEditExistingBubble = useCallback(
         (bubble) => canEditBubble({ page, user, role, isGuest, bubble }),
         [page, user, role, isGuest]
@@ -575,7 +577,7 @@ export default function AnnotatePage() {
     };
 
     const handleEditBubble = (bubble) => {
-        if (!canEdit || !canEditExistingBubble(bubble) || isMobile) return;
+        if (!canEdit || !canEditExistingBubble(bubble) || (isMobile && role !== 'Admin')) return;
         setPendingAnnotation(bubble);
         setIsModalOpen(true);
     };
@@ -672,18 +674,28 @@ export default function AnnotatePage() {
         }
     };
 
-    const handleDragEnd = (event) => {
+    const handleDragEnd = async (event) => {
         if (!canReorder || !pageId) return;
         const { active, over } = event;
-        if (active && over && active.id !== over.id) {
-            setExistingBubblesAndCache((bubbles) => {
-                const oldIndex = bubbles.findIndex(b => b.id === active.id);
-                const newIndex = bubbles.findIndex(b => b.id === over.id);
-                const newOrder = arrayMove(bubbles, oldIndex, newIndex);
-                const orderedBubblesForApi = newOrder.map((b, index) => ({ id: b.id, order: index + 1 }));
-                reorderBubbles(pageId, orderedBubblesForApi).catch(() => fetchBubbles());
-                return newOrder;
-            });
+        if (!active || !over || active.id === over.id) return;
+        const oldIndex = existingBubbles.findIndex(b => b.id === active.id);
+        const newIndex = existingBubbles.findIndex(b => b.id === over.id);
+        if (oldIndex < 0 || newIndex < 0) return;
+        const reordered = arrayMove(existingBubbles, oldIndex, newIndex)
+            .map((bubble, index) => ({ ...bubble, order: index + 1 }));
+        const targetPageId = pageId;
+        setIsReordering(true);
+        setExistingBubblesAndCache(reordered);
+        try {
+            await reorderBubbles(targetPageId, reordered.map(({ id, order }) => ({ id, order })));
+        } catch {
+            bubbleCacheRef.current.delete(normalizePageId(targetPageId));
+            if (pageIdRef.current === targetPageId) {
+                toast.error("Impossible d’enregistrer l’ordre des bulles.");
+                await fetchBubbles({ force: true });
+            }
+        } finally {
+            setIsReordering(false);
         }
     };
 

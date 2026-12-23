@@ -8,11 +8,13 @@ function isStaff(user) {
 }
 
 function canCreateBubble(user, page) {
-  return Boolean(user?.id && EDITABLE_PAGE_STATUSES.has(page?.statut));
+  return Boolean(user?.id && page && (user.role === 'Admin' || EDITABLE_PAGE_STATUSES.has(page.statut)));
 }
 
 function canEditBubble(user, bubble, page) {
-  if (!user?.id || !bubble || bubble.statut !== UNMODERATED_BUBBLE_STATUS) return false;
+  if (!user?.id || !bubble) return false;
+  if (user.role === 'Admin') return Boolean(page);
+  if (bubble.statut !== UNMODERATED_BUBBLE_STATUS) return false;
   if (isStaff(user)) return REVIEWABLE_PAGE_STATUSES.has(page?.statut);
   return bubble.id_user_createur === user.id && EDITABLE_PAGE_STATUSES.has(page?.statut);
 }

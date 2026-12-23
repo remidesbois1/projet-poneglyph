@@ -27,8 +27,9 @@ export class SuryaWebGPU {
         ort.env.webgpu.powerPreference = 'high-performance';
         // The fused MLP is validated for Surya's bubble checkpoint only.
         this.options = { tokenBatch: 8, fusedMlp: this.descriptor.localSourceSha256 === SURYA_SOURCE_SHA256, ...options };
-        let base = this.descriptor.modelBase;
-        if (!this.descriptor.overrideBase && process.env.NODE_ENV === 'development') {
+        let base = options.batch ? `https://huggingface.co/${options.batch.repository}/resolve/${options.batch.artifactRevision}/onnx` : this.descriptor.modelBase;
+        this.batchIdentity = options.batch || null;
+        if (!options.batch && !this.descriptor.overrideBase && process.env.NODE_ENV === 'development') {
             const local = new URL(this.descriptor.localPath, self.location.origin).href;
             const localResponse = await fetch(`${local}/browser_manifest.json`,
                 this.descriptor.localSourceSha256 ? {} : { method: 'HEAD' }).catch(() => null);
@@ -212,7 +213,10 @@ export class SuryaWebGPU {
                     } else next = await run([next], [[pos, pos, pos]], p.ids.length + step);
                 }
             }
-            return { text: this.descriptor.cleanText(this.tokenizer.decode(generated, { skip_special_tokens: true, clean_up_tokenization_spaces: false })),
+            const rawText = this.tokenizer.decode(generated, { skip_special_tokens: true, clean_up_tokenization_spaces: false });
+            return { text: this.batchIdentity ? rawText : this.descriptor.cleanText(rawText), rawText,
+                artifactRevision: this.batchIdentity?.artifactRevision || null,
+                maxNewTokens: this.manifest.max_new_tokens,
                 provider: 'webgpu', gpu: this.gpuName, tokens: generated.length,
                 tokenLimit: !this.manifest.stop_ids.includes(next),
                 implementation: this.fused ? 'wgsl-fused' : 'onnx',

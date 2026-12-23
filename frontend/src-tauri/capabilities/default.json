@@ -19,6 +19,7 @@
     "allow-download-local-surya-bbox-model",
     "allow-run-local-ocr",
     "allow-run-local-text-ocr",
+    "allow-unload-local-ocr-models",
     "allow-run-local-surya-ocr",
     "allow-run-local-surya-bbox-ocr",
     "allow-healthcheck-local-backend",

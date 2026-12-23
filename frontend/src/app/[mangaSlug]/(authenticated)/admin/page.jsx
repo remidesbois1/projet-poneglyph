@@ -35,7 +35,7 @@ const TABS = [
     { value: 'ai', label: 'IA', icon: Cpu, tint: 'text-slate-200' },
     { value: 'prompts', label: 'Prompts', icon: ScrollText, tint: 'text-[#8dbbff]' },
     { value: 'security', label: 'Sécurité', icon: ShieldAlert, tint: 'text-rose-300' },
-    { value: 'batch', label: 'Batch OCR', icon: Zap, tint: 'text-[#8dbbff]' },
+    { value: 'batch', label: 'Transcription', icon: Zap, tint: 'text-[#8dbbff]' },
 ];
 
 export default function AdminDashboard() {
@@ -159,9 +159,9 @@ export default function AdminDashboard() {
                             href={`/${params.mangaSlug}/admin/batch-ocr`}
                             icon={Zap}
                             tint="#8dbbff"
-                            title="Batch OCR"
-                            desc="Traitez un chapitre complet dans l’application desktop : détection YOLO, OCR LightOnOCR 2 BBox + LightOnOCR 2, auto-validation des concordances."
-                            cta="Ouvrir"
+                            title="Transcrire un chapitre"
+                            desc="Choisissez un chapitre, laissez l’application préparer les textes, puis vérifiez les points signalés."
+                            cta="Commencer"
                         />
                     </TabsContent>
                 </div>

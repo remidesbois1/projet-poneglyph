@@ -26,6 +26,30 @@
           "wer": { "label": "WER WebGPU", "value": 0.01409561360275998, "unit": "ratio", "lower_is_better": true, "display_precision": 3 },
           "exact_match": { "label": "Exact match WebGPU", "value": 0.9224565756823822, "unit": "ratio", "lower_is_better": false, "display_precision": 2 }
         }
+      },
+      "batch": {
+        "recognizerId": "lighton3-bubble",
+        "lineage": "qwen3.5-vl",
+        "task": "region-transcription",
+        "coordinateConvention": "original-image-crop",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "pinned-manifest",
+        "resource": "gpu",
+        "outputMetadata": "token-limit-if-reported",
+        "executions": [
+          {
+            "executionKey": "lighton3BubbleWebgpu",
+            "runtime": "webgpu",
+            "artifactRevision": "dd066c12c4dcc990d71ebc78136e9c7c21c36522",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true,
+              "maxNewTokens": 256
+            }
+          }
+        ],
+        "sourceCheckpoint": "3d8ee1c3f32ad7e662a2543cc77e75240801fd26",
+        "architecture": "Qwen3_5ForConditionalGeneration"
       }
     },
     "indra-bubble": {
@@ -98,6 +122,27 @@
             "display_precision": 2
           }
         }
+      },
+      "batch": {
+        "recognizerId": "ppocrv6-line",
+        "lineage": "paddle",
+        "task": "region-transcription",
+        "coordinateConvention": "original-image-crop",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "pinned-manifest",
+        "resource": "gpu",
+        "outputMetadata": "token-limit-if-reported",
+        "executions": [
+          {
+            "executionKey": "ppocrv6Line",
+            "runtime": "webgpu-or-wasm",
+            "artifactRevision": "a6dddec384c76a1ac3c2125f92403e775a3929d7",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true
+            }
+          }
+        ]
       }
     },
     "lighton-bubble": {
@@ -141,6 +186,27 @@
             "display_precision": 2
           }
         }
+      },
+      "batch": {
+        "recognizerId": "lighton2-bubble",
+        "lineage": "lighton",
+        "task": "region-transcription",
+        "coordinateConvention": "original-image-crop",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "ocr_bubble-frozen-v1",
+        "resource": "gpu",
+        "outputMetadata": "raw-text; termination-unknown",
+        "executions": [
+          {
+            "executionKey": "poneglyphLocal",
+            "runtime": "tauri",
+            "artifactRevision": "3d5181ce138e7d92132a741f1e54c3a9e602e129",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true
+            }
+          }
+        ]
       }
     },
     "surya-bubble": {
@@ -191,6 +257,28 @@
             "display_precision": 2
           }
         }
+      },
+      "batch": {
+        "recognizerId": "surya-bubble-oct2026-20261030",
+        "lineage": "qwen3.5-vl",
+        "task": "region-transcription",
+        "coordinateConvention": "original-image-crop",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "ocr_bubble-frozen-v1",
+        "resource": "gpu",
+        "outputMetadata": "raw-text; termination-unknown",
+        "executions": [
+          {
+            "executionKey": "suryaLocal",
+            "runtime": "tauri",
+            "artifactRevision": "24a589633c9c4b57663bfc019b132f11b45f9eb8",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true
+            }
+          }
+        ],
+        "sourceCheckpoint": "8fa50e74b2ae134e5a8f0269cee2f8a41cfd586096bb8891eb1f3bd676b1dca7"
       }
     },
     "surya-bbox": {
@@ -433,6 +521,29 @@
             "display_precision": 2
           }
         }
+      },
+      "batch": {
+        "recognizerId": "readernet-yolo",
+        "lineage": "readernet",
+        "task": "region-detection",
+        "coordinateConvention": "original-xywh",
+        "preprocessing": "readernet-panel-constrained-v1",
+        "prompt": null,
+        "resource": "cpu",
+        "outputMetadata": "ordered-boxes; no OCR votes",
+        "executions": [
+          {
+            "executionKey": "readernet-yolo",
+            "runtime": "wasm",
+            "artifactRevision": "0f3cc90737d90d8c3810b7397c923a2fc7be24e9",
+            "settings": {
+              "bubbleThreshold": 0.25,
+              "duplicateIou": 0.9,
+              "order": "readernet-panel-constrained",
+              "fallbackOrder": "explicit-suggestion"
+            }
+          }
+        ]
       }
     },
     "gemini-flash-lite": {
@@ -503,6 +614,104 @@
             "display_precision": 2
           }
         }
+      },
+      "batch": {
+        "recognizerId": "lighton3-page",
+        "lineage": "qwen3.5-vl",
+        "task": "page-transcription-with-regions",
+        "coordinateConvention": "normalized-xyxy-1000",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "pinned-manifest",
+        "resource": "gpu",
+        "outputMetadata": "token-limit-if-reported",
+        "executions": [
+          {
+            "executionKey": "lighton3Webgpu",
+            "runtime": "webgpu",
+            "artifactRevision": "b3ae1dac8ae48a0f43a7b78dcc7aa8d48b97a63d",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true,
+              "maxNewTokens": 1280
+            }
+          }
+        ],
+        "sourceCheckpoint": "3e7f25dbbdd87a0f1896af27aad5ee07f66364a24da4151d14ef6d125a98d14b",
+        "architecture": "Qwen3_5ForConditionalGeneration"
+      }
+    },
+    "surya-bubble-webgpu": {
+      "display_name": "Surya · WebGPU",
+      "task": "bubble-ocr",
+      "artifact": {
+        "repository": "Remidesbois/poneglyph-surya-ocr2-bubble-fr",
+        "revision": "24a589633c9c4b57663bfc019b132f11b45f9eb8",
+        "url": "https://huggingface.co/Remidesbois/poneglyph-surya-ocr2-bubble-fr"
+      },
+      "benchmark": {
+        "status": "not_published",
+        "reason": "No independent calibration of this batch ensemble."
+      },
+      "batch": {
+        "recognizerId": "surya-bubble-oct2026-20261030",
+        "lineage": "qwen3.5-vl",
+        "task": "region-transcription",
+        "coordinateConvention": "original-image-crop",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "pinned-manifest",
+        "resource": "gpu",
+        "outputMetadata": "token-limit-if-reported",
+        "executions": [
+          {
+            "executionKey": "suryaWebgpu",
+            "runtime": "webgpu",
+            "artifactRevision": "24a589633c9c4b57663bfc019b132f11b45f9eb8",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true,
+              "maxNewTokens": 256
+            }
+          }
+        ],
+        "sourceCheckpoint": "8fa50e74b2ae134e5a8f0269cee2f8a41cfd586096bb8891eb1f3bd676b1dca7",
+        "architecture": "Qwen3_5ForConditionalGeneration"
+      }
+    },
+    "falcon-bubble": {
+      "display_name": "Falcon-OCR",
+      "task": "bubble-ocr",
+      "artifact": {
+        "repository": "Remidesbois/poneglyph-falcon-ocr-bubble-fr",
+        "revision": "abd33103ab9fef627d89ef430e1ecb1c15fb7194",
+        "url": "https://huggingface.co/Remidesbois/poneglyph-falcon-ocr-bubble-fr"
+      },
+      "benchmark": {
+        "status": "not_published",
+        "reason": "No independent calibration of this batch ensemble."
+      },
+      "batch": {
+        "recognizerId": "falcon-bubble",
+        "lineage": "falcon",
+        "task": "region-transcription",
+        "coordinateConvention": "original-image-crop",
+        "preprocessing": "literal-lossless-v1",
+        "prompt": "pinned-manifest",
+        "resource": "gpu",
+        "outputMetadata": "token-limit-if-reported",
+        "executions": [
+          {
+            "executionKey": "falconWebgpu",
+            "runtime": "webgpu",
+            "artifactRevision": "abd33103ab9fef627d89ef430e1ecb1c15fb7194",
+            "settings": {
+              "decoding": "greedy",
+              "literal": true,
+              "maxNewTokens": 256
+            }
+          }
+        ],
+        "sourceCheckpoint": "668a4c177d81dddf3b79f9e5303688211300fd6d8db2d8b13875bf504c992148",
+        "architecture": "FalconOCRForCausalLM"
       }
     }
   }

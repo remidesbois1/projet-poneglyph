@@ -13,6 +13,8 @@ self.addEventListener('message', ({ data }) => {
                     // These knobs do not change the loaded model or precision.
                     if (data.options.tokenBatch !== undefined) engine.options.tokenBatch = data.options.tokenBatch;
                     if (data.options.gemv !== undefined) engine.options.gemv = data.options.gemv;
+                    if (data.options.fusedMlp !== undefined) engine.options.fusedMlp = data.options.fusedMlp;
+                    if (data.options.prefillChunk !== undefined) engine.options.prefillChunk = data.options.prefillChunk;
                 }
                 const result = await engine.recognize(data.imageBitmap || data.imageBlob,
                     text => self.postMessage({ status: 'stream', text, requestId: data.requestId }));

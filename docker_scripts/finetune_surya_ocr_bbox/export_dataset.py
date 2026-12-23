@@ -253,7 +253,7 @@ def fetch_all_bubbles(supabase: Client):
     offset = 0
     while True:
         response = (
-            supabase.table("bulles")
+            supabase.table("ocr_training_bubbles")
             .select("id, x, y, w, h, texte_propose, order, id_page, pages(url_image)")
             .eq("statut", STATUS_VALUE)
             .range(offset, offset + SUPABASE_PAGE_SIZE - 1)
@@ -588,7 +588,7 @@ def verify_dataset(splits):
 def write_report(splits, split_entries, grouping_skips, split_skips):
     report = {
         "dataset_dir": str(OUTPUT_DIR),
-        "source_table": "bulles",
+        "source_table": "ocr_training_bubbles", "legacy_provenance": "unknown",
         "status_value": STATUS_VALUE,
         "random_seed": RANDOM_SEED,
         "target_longest_side": TARGET_LONGEST_SIDE,

@@ -1,6 +1,7 @@
 "use client";
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createAbortError } from '@/lib/searchRequestLifecycle';
+import { assertOcrAccess, beginOcrOperation, withOcrOperation } from '@/lib/ocrResourceOwnership';
 
 const DetectionContext = createContext();
 
@@ -14,6 +15,7 @@ export const DetectionProvider = ({ children }) => {
     const [downloadStats, setDownloadStats] = useState({ loaded: 0, total: 0 });
     const detectionStatusRef = useRef(detectionStatus);
     const nextDetectionRequestIdRef = useRef(1);
+    const releaseLoad = useRef(null);
 
     useEffect(() => {
         detectionStatusRef.current = detectionStatus;
@@ -38,18 +40,22 @@ export const DetectionProvider = ({ children }) => {
                     }
                 }
                 if (status === 'ready') {
+                    releaseLoad.current?.(); releaseLoad.current = null;
                     setDetectionStatus('ready');
                 }
                 if (status === 'error') {
-                    setDetectionStatus('ready');
+                    releaseLoad.current?.(); releaseLoad.current = null;
+                    setDetectionStatus(e.data.requestId ? 'ready' : 'error');
                 }
             });
         }
-
+        return () => { workerRef.current?.terminate(); workerRef.current = null; releaseLoad.current?.(); releaseLoad.current = null; };
     }, []);
 
     const loadDetectionModel = React.useCallback(() => {
+        assertOcrAccess();
         if (workerRef.current && detectionStatus === 'idle') {
+            releaseLoad.current = beginOcrOperation();
             setDetectionStatus('loading');
             workerRef.current.postMessage({ type: 'init' });
         }
@@ -155,8 +161,8 @@ export const DetectionProvider = ({ children }) => {
             loadDetectionModel,
             downloadProgress,
             downloadStats,
-            detectBubbles,
-            detectBubblesPositionsOnly
+            detectBubbles: (blob, options) => withOcrOperation(null, () => detectBubbles(blob, options)),
+            detectBubblesPositionsOnly: (blob, options) => withOcrOperation(null, () => detectBubblesPositionsOnly(blob, options))
         }}>
             {children}
         </DetectionContext.Provider>

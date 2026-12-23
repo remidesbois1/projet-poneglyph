@@ -16,7 +16,6 @@ export function useAnnotationInteractions({
     canEdit,
     canEditBubble = () => false,
     isMobile,
-    pageStatus,
     isSubmitting,
     showApiKeyModal,
     showDescModal,
@@ -62,7 +61,6 @@ export function useAnnotationInteractions({
 
     const handleMouseDown = useCallback((event) => {
         if (!canEdit || isMobile) return;
-        if (pageStatus !== 'not_started' && pageStatus !== 'in_progress') return;
         if (isSubmitting || showApiKeyModal || showDescModal) return;
 
         event.preventDefault();
@@ -72,7 +70,7 @@ export function useAnnotationInteractions({
         setEndPoint(coords);
         setRectangle(null);
         setPendingAnnotation(null);
-    }, [canEdit, isMobile, pageStatus, isSubmitting, showApiKeyModal, showDescModal, getContainerCoords, setRectangle, setPendingAnnotation]);
+    }, [canEdit, isMobile, isSubmitting, showApiKeyModal, showDescModal, getContainerCoords, setRectangle, setPendingAnnotation]);
 
     const handleMouseMove = useCallback((event) => {
         const coords = getContainerCoords(event);

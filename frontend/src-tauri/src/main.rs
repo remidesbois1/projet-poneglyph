@@ -705,6 +705,8 @@ struct PythonOcrResponse {
 
 #[derive(Debug, Deserialize, Serialize)]
 struct PythonTextOcrResponse {
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, serde_json::Value>,
     text: String,
     raw_text: Option<String>,
     elapsed_ms: Option<u64>,
@@ -736,6 +738,8 @@ struct LocalOcrResponse {
 
 #[derive(Debug, Serialize)]
 struct LocalTextOcrResponse {
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, serde_json::Value>,
     text: String,
     raw_text: Option<String>,
     elapsed_ms: Option<u64>,
@@ -1724,6 +1728,15 @@ async fn run_local_ocr(
     })
 }
 
+#[tauri::command]
+async fn unload_local_ocr_models(
+    state: State<'_, LocalBackendState>,
+    app_handle: AppHandle,
+) -> Result<serde_json::Value, String> {
+    let port = state.ensure_started(app_handle).await?;
+    state.post_empty_json::<serde_json::Value>(port, "/model/unload").await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn run_local_text_ocr(
     image_bytes_base64: String,
@@ -1751,6 +1764,7 @@ async fn run_local_text_ocr(
         .await?;
 
     Ok(LocalTextOcrResponse {
+        metadata: response.metadata,
         text: response.text,
         raw_text: response.raw_text,
         elapsed_ms: response.elapsed_ms,
@@ -1793,6 +1807,7 @@ async fn run_local_surya_ocr(
         .await?;
 
     Ok(LocalTextOcrResponse {
+        metadata: response.metadata,
         text: response.text,
         raw_text: response.raw_text,
         elapsed_ms: response.elapsed_ms,
@@ -2304,6 +2319,7 @@ fn main() {
             download_local_surya_bbox_model,
             run_local_ocr,
             run_local_text_ocr,
+            unload_local_ocr_models,
             run_local_surya_ocr,
             run_local_surya_bbox_ocr,
             healthcheck_local_backend,
@@ -2340,6 +2356,17 @@ mod tests {
     #[test]
     fn accepts_a_bounded_ocr_payload() {
         assert!(validate_ocr_image_payload("aGVsbG8=").is_ok());
+    }
+
+    #[test]
+    fn preserves_native_batch_revision_and_unknown_termination() {
+        let response: super::PythonTextOcrResponse = serde_json::from_value(serde_json::json!({
+            "text": "Aa !!", "artifact_revision": "pinned", "max_new_tokens": 128,
+            "truncated": null, "generation_engine": "transformers"
+        })).expect("native metadata response");
+        assert_eq!(response.metadata["artifact_revision"], "pinned");
+        assert_eq!(response.metadata["max_new_tokens"], 128);
+        assert!(response.metadata["truncated"].is_null());
     }
 
     #[test]

@@ -68,7 +68,7 @@ describe('Sandbox annotation permissions', () => {
 
         const item = await screen.findByRole('listitem');
         expect(within(item).getByText('Une annotation locale')).toBeInTheDocument();
-        expect(within(item).getByRole('button', { name: '' })).toHaveAttribute('aria-disabled', 'false');
+        expect(within(item).getByRole('button', { name: 'Déplacer la bulle 1' })).toBeEnabled();
         fireEvent.click(within(item).getByTitle('Modifier'));
         expect(screen.getByText('Édition : Une annotation locale')).toBeInTheDocument();
 

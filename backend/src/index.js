@@ -27,41 +27,9 @@ if (process.env.ALLOWED_ORIGINS) {
 
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 
-const rateLimit = require('express-rate-limit');
 const { createLoginClient } = require('./config/supabaseClient');
-
-const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 1000,
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-const statsLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 100,
-  message: "Too many requests, please try again later.",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
+const { globalLimiter, statsLimiter, publicLimiter, loginLimiter } = require('./middleware/rateLimits').createRateLimiters();
 app.use(globalLimiter);
-
-const publicLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 500,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Too many requests, please try again later." }
-});
-
-const loginLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 5,
-  message: { error: "Trop de tentatives, réessayez dans 1 minute." },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
 
 const PORT = process.env.PORT || 3001;
 
@@ -114,6 +82,7 @@ app.use('/api/pages', pageRoutes);
 app.use('/api/bulles', bulleRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/ocr-batches', require('./routes/ocrBatchRoutes').createOcrBatchRouter());
 app.use('/api/moderation', moderationRoutes);
 app.use('/api/analyse', analysisRoutes);
 app.use('/api/user', userRoutes);

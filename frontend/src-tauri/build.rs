@@ -14,6 +14,7 @@ fn main() {
         "download_local_surya_bbox_model",
         "run_local_ocr",
         "run_local_text_ocr",
+        "unload_local_ocr_models",
         "run_local_surya_ocr",
         "run_local_surya_bbox_ocr",
         "healthcheck_local_backend",

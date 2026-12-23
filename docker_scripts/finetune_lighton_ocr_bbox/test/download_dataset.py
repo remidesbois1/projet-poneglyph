@@ -105,7 +105,7 @@ def main():
     offset = 0
     while True:
         response = (
-            supabase.table("bulles")
+            supabase.table("ocr_training_bubbles")
             .select("id, x, y, w, h, texte_propose, order, id_page, pages(url_image)")
             .eq("statut", "Validé")
             .range(offset, offset + page_size - 1)

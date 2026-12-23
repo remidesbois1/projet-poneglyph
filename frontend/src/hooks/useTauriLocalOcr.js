@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getPrompt } from '@/lib/promptConfig';
 import { OCR_MODELS } from '@/lib/ocrModels';
+import { withOcrOperation } from '@/lib/ocrResourceOwnership';
 
 const INITIAL_MODEL_STATUS = {
     installed: false,
@@ -627,7 +628,7 @@ export function useTauriLocalOcr() {
         }
     }, [getInvoke, refreshLocalDiagnostics]);
 
-    const runLocalTextOcrBlob = useCallback(async (blob) => {
+    const runLocalTextOcrBlob = useCallback(async (blob, options = {}) => {
         const invoke = await getInvoke();
         if (!invoke) throw new Error("Tauri indisponible.");
 
@@ -635,7 +636,7 @@ export function useTauriLocalOcr() {
         setLocalError(null);
         try {
             const image_bytes_base64 = await blobToBase64(blob);
-            const result = await invoke('run_local_text_ocr', { image_bytes_base64, prompt: await getPrompt('ocr_bubble') });
+            const result = await invoke('run_local_text_ocr', { image_bytes_base64, prompt: options.prompt ?? await getPrompt('ocr_bubble') });
             await refreshLocalDiagnostics();
             return result;
         } catch (error) {
@@ -647,7 +648,7 @@ export function useTauriLocalOcr() {
         }
     }, [getInvoke, refreshLocalDiagnostics]);
 
-    const runLocalSuryaOcrBlob = useCallback(async (blob) => {
+    const runLocalSuryaOcrBlob = useCallback(async (blob, options = {}) => {
         const invoke = await getInvoke();
         if (!invoke) throw new Error("Tauri indisponible.");
 
@@ -655,7 +656,7 @@ export function useTauriLocalOcr() {
         setLocalError(null);
         try {
             const image_bytes_base64 = await blobToBase64(blob);
-            const result = await invoke('run_local_surya_ocr', { image_bytes_base64, prompt: await getPrompt('ocr_bubble') });
+            const result = await invoke('run_local_surya_ocr', { image_bytes_base64, prompt: options.prompt ?? await getPrompt('ocr_bubble') });
             await refreshLocalDiagnostics();
             return result;
         } catch (error) {
@@ -837,13 +838,18 @@ export function useTauriLocalOcr() {
         downloadLocalTextModel,
         downloadLocalSuryaModel,
         downloadLocalSuryaBBoxModel,
-        loadLocalModel,
-        loadLocalTextModel,
-        loadLocalSuryaModel,
-        loadLocalSuryaBBoxModel,
-        runLocalOcrBlob,
-        runLocalTextOcrBlob,
-        runLocalSuryaOcrBlob,
-        runLocalSuryaBBoxOcrBlob
+        unloadLocalOcrModels: (options = {}) => withOcrOperation(options.owner, async () => {
+            const invoke = await getInvoke();
+            if (!invoke) return;
+            await invoke('unload_local_ocr_models'); await refreshLocalDiagnostics();
+        }),
+        loadLocalModel: (options = {}) => withOcrOperation(options.owner, () => loadLocalModel()),
+        loadLocalTextModel: (options = {}) => withOcrOperation(options.owner, () => loadLocalTextModel()),
+        loadLocalSuryaModel: (options = {}) => withOcrOperation(options.owner, () => loadLocalSuryaModel()),
+        loadLocalSuryaBBoxModel: (options = {}) => withOcrOperation(options.owner, () => loadLocalSuryaBBoxModel()),
+        runLocalOcrBlob: (blob, options = {}) => withOcrOperation(options.owner, () => runLocalOcrBlob(blob)),
+        runLocalTextOcrBlob: (blob, options = {}) => withOcrOperation(options.owner, () => runLocalTextOcrBlob(blob, options)),
+        runLocalSuryaOcrBlob: (blob, options = {}) => withOcrOperation(options.owner, () => runLocalSuryaOcrBlob(blob, options)),
+        runLocalSuryaBBoxOcrBlob: (blob, options = {}) => withOcrOperation(options.owner, () => runLocalSuryaBBoxOcrBlob(blob))
     };
 }

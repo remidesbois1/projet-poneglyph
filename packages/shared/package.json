@@ -11,6 +11,8 @@
     "./llm-prompts": "./src/llm-prompts.json",
     "./llm-prompts.json": "./src/llm-prompts.json",
     "./model-registry": "./src/model-registry.json",
-    "./model-registry.json": "./src/model-registry.json"
+    "./model-registry.json": "./src/model-registry.json",
+    "./ocr-batch": "./src/ocr-batch/index.js",
+    "./ocr-batch/evaluation": "./src/ocr-batch/evaluation.js"
   }
 }

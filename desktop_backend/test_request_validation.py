@@ -47,5 +47,26 @@ class OcrRequestValidationTests(unittest.TestCase):
         self.assertEqual(decoded, b"image")
 
 
+class BatchMetadataTests(unittest.TestCase):
+    def test_unknown_termination_stays_unknown_and_limit_is_a_blocker(self):
+        state = dict(server.get_model_state("base"))
+        with mock.patch.object(server, "get_model_state", return_value=state), mock.patch.object(server, "get_max_new_tokens", return_value=128):
+            state["last_generation_profile"] = None
+            self.assertIsNone(server.runtime_metadata_payload("base")["truncated"])
+            state["last_generation_profile"] = {"generated_tokens": 20}
+            self.assertIsNone(server.runtime_metadata_payload("base")["truncated"])
+            state["last_generation_profile"] = {"generated_tokens": 128}
+            metadata = server.runtime_metadata_payload("base")
+            self.assertTrue(metadata["truncated"])
+            self.assertEqual(metadata["artifact_revision"], server.model_registry_entry("base")["revision"])
+
+    def test_unloading_only_releases_memory_and_uses_the_inference_lock(self):
+        states = {"base": {"model": None}, "surya": {"model": None}}
+        with mock.patch.object(server, "model_states", states), mock.patch.object(server, "clear_loaded_model_state") as clear, mock.patch.object(server, "get_torch") as torch:
+            self.assertTrue(server.model_unload()["ok"])
+            self.assertEqual(clear.call_count, 2)
+            torch.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

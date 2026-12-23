@@ -466,7 +466,7 @@ async function ocrPpocrv6Line(imageInput) {
     }
 }
 
-async function handlePpocrRun({ imageBlob, imageBitmap, requestId }) {
+async function handlePpocrRun({ imageBlob, imageBitmap, requestId, literal = false }) {
     if (!ppocrLineDetectorSession || !ppocrRecSession || !ppocrManifest) {
         self.postMessage({ status: 'error', error: 'Modèle PP-OCRv6 non chargé.', requestId });
         return;
@@ -475,11 +475,14 @@ async function handlePpocrRun({ imageBlob, imageBitmap, requestId }) {
         const result = await ocrPpocrv6Line(imageBitmap || imageBlob);
         // PP-OCR already applies its train-derived spacing/case rules. The
         // generic cleanup removes real quotes and rewrites standalone "I".
-        const text = result.text;
-        console.log("[Worker] PP-OCRv6 line OCR result:", text, result);
+        // Batch evidence stays literal: raw CTC output, before those rules.
+        const text = literal ? result.rawText : result.text;
         self.postMessage({
             status: 'complete',
             text,
+            rawText: result.rawText,
+            artifactRevision: PPOCR_MODEL_ARTIFACT.revision,
+            processing: literal ? ['ctc-decoding', 'line-stitching'] : ['lexicon-spacing-case-postprocess'],
             requestId,
             lineCount: result.lineCount,
             provider: result.provider,
@@ -539,7 +542,7 @@ self.addEventListener('message', async (event) => {
             }
             ppocrRunQueue = ppocrRunQueue
                 .catch(() => undefined)
-                .then(() => handlePpocrRun({ imageBlob, imageBitmap, requestId }));
+                .then(() => handlePpocrRun({ imageBlob, imageBitmap, requestId, literal: event.data.literal === true }));
             return;
         }
     }

@@ -200,6 +200,17 @@ export const getTopContributors = () => apiClient.get('/stats/top-contributors')
 
 export const getBubbleHistory = (id) => apiClient.get(`/bulles/${parsePositiveId(id)}/history`);
 export const getAdminHierarchy = () => apiClient.get('/admin/hierarchy');
+export const ocrBatchApi = {
+    catalog: () => apiClient.get('/ocr-batches/capabilities').then(r => r.data),
+    list: () => apiClient.get('/ocr-batches').then(r => r.data),
+    get: id => apiClient.get(`/ocr-batches/${id}`).then(r => r.data),
+    create: body => apiClient.post('/ocr-batches', body).then(r => r.data),
+    lease: (id, body) => apiClient.post(`/ocr-batches/${id}/lease`, body).then(r => r.data),
+    command: (id, body) => apiClient.post(`/ocr-batches/${id}/commands`, body).then(r => r.data),
+    apply: (id, pageId, body) => apiClient.post(`/ocr-batches/${id}/pages/${pageId}/apply`, body).then(r => r.data),
+    approve: (id, body) => apiClient.post(`/ocr-batches/${id}/approve`, body).then(r => r.data),
+    image: (id, pageId, signal, thumbnail = false) => apiClient.get(`/ocr-batches/${id}/pages/${pageId}/image`, { responseType: 'blob', signal, params: thumbnail ? { thumbnail: '1' } : {} }).then(r => r.data),
+};
 export const getAdminBubblesForPage = (pageId) => apiClient.get(`/admin/pages/${pageId}/bulles`);
 export const getBannedIps = () => apiClient.get('/admin/banned-ips');
 export const banIp = (ip, reason) => apiClient.post('/admin/banned-ips', { ip, reason });

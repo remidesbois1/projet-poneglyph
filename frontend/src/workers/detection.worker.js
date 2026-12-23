@@ -134,8 +134,9 @@ self.addEventListener('message', async (event) => {
     if (type === 'run-positions-only' && imageBlob) {
         if (!bubbleSession) return;
         activeRequestIds.add(requestId);
+        let bitmap;
         try {
-            const bitmap = await createImageBitmap(imageBlob);
+            bitmap = await createImageBitmap(imageBlob);
             const { height: inputH, width: inputW } = getImageInputSize(bubbleSession, 800, 800);
             const { inputTensor, scale, padX, padY } = preprocessBubble(bitmap, inputH, inputW);
             const bubbleFeeds = { [bubbleSession.inputNames[0]]: inputTensor };
@@ -149,6 +150,7 @@ self.addEventListener('message', async (event) => {
             console.error("[Worker] Positions-only run error:", err);
             self.postMessage({ status: 'error', requestId, error: err.message });
         } finally {
+            bitmap?.close();
             activeRequestIds.delete(requestId);
             cancelledRequestIds.delete(requestId);
         }
@@ -157,8 +159,9 @@ self.addEventListener('message', async (event) => {
     if (type === 'run' && imageBlob) {
         if (!bubbleSession) return;
         activeRequestIds.add(requestId);
+        let bitmap;
         try {
-            const bitmap = await createImageBitmap(imageBlob);
+            bitmap = await createImageBitmap(imageBlob);
 
             // 1. Detect bubbles
             const { height: inputH, width: inputW } = getImageInputSize(bubbleSession, 800, 800);
@@ -238,6 +241,7 @@ self.addEventListener('message', async (event) => {
             console.error("[Worker] Run Error:", err);
             self.postMessage({ status: 'error', requestId, error: err.message });
         } finally {
+            bitmap?.close();
             activeRequestIds.delete(requestId);
             cancelledRequestIds.delete(requestId);
         }

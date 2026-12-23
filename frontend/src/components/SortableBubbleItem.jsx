@@ -40,6 +40,7 @@ export const SortableBubbleItem = ({
     bubble.statut === "Proposé" &&
     user &&
     bubble.id_user_createur === user.id;
+  const canModify = canManage && (isAdmin || canManageOwnProposedBubble);
   const canDelete = isAdmin || canManageOwnProposedBubble;
 
   if (variant === "review") {
@@ -107,16 +108,19 @@ export const SortableBubbleItem = ({
         !isDragging && "hover:border-slate-300 hover:shadow-md",
       )}
     >
-      <div
+      <button
+        type="button"
         {...attributes}
         {...listeners}
+        disabled={disabled}
+        aria-label={"Déplacer la bulle " + (index + 1)}
         className={cn(
           "touch-none cursor-grab text-slate-300 hover:text-slate-500 transition-colors flex-shrink-0",
           disabled && "cursor-default opacity-50",
         )}
       >
         <GripVertical className="h-5 w-5" />
-      </div>
+      </button>
 
       <span className="flex items-center justify-center h-6 w-6 rounded-full bg-slate-100 text-slate-700 text-xs font-bold flex-shrink-0">
         {index + 1}
@@ -134,14 +138,14 @@ export const SortableBubbleItem = ({
       </div>
 
       <div className="flex justify-end min-w-[60px]">
-        {canDelete && (
+        {(canModify || canDelete) && (
           <div
             className={cn(
               "flex gap-1 transition-opacity",
               isAdmin ? "opacity-100" : "opacity-0 group-hover:opacity-100",
             )}
           >
-            {canManageOwnProposedBubble && (
+            {canModify && (
               <Button
                 variant="ghost"
                 size="icon"

@@ -17,7 +17,18 @@ const user = { id: 'user-1', role: 'User' };
 const editablePage = { id: 10, statut: 'in_progress' };
 const ownProposed = { id: 20, id_user_createur: user.id, statut: 'Proposé' };
 
-test('central bubble edit policy keeps moderated content immutable', () => {
+test('administrators can create on every page without granting the override to moderators', () => {
+  for (const statut of ['not_started', 'in_progress', 'pending_review', 'completed']) {
+    const page = { ...editablePage, statut };
+    assert.equal(canCreateBubble(admin, page), true);
+    assert.equal(canCreateBubble(moderator, page), ['not_started', 'in_progress'].includes(statut));
+    assert.equal(canCreateBubble(user, page), ['not_started', 'in_progress'].includes(statut));
+  }
+  assert.equal(canCreateBubble(admin, null), false);
+  assert.equal(canCreateBubble({ role: 'Admin' }, editablePage), false);
+});
+
+test('only administrators may edit moderated bubbles and completed pages', () => {
   assert.equal(canCreateBubble(user, editablePage), true);
   assert.equal(canCreateBubble(user, { ...editablePage, statut: 'pending_review' }), false);
   assert.equal(canEditBubble(user, ownProposed, editablePage), true);
@@ -25,8 +36,10 @@ test('central bubble edit policy keeps moderated content immutable', () => {
   assert.equal(canEditBubble(user, { ...ownProposed, statut: 'Validé' }, editablePage), false);
   assert.equal(canEditBubble(admin, ownProposed, { ...editablePage, statut: 'pending_review' }), true);
   assert.equal(canEditBubble(moderator, { ...ownProposed, id_user_createur: 'other' }, { ...editablePage, statut: 'pending_review' }), true);
-  assert.equal(canEditBubble(admin, { ...ownProposed, statut: 'Rejeté' }, editablePage), false);
-  assert.equal(canEditBubble(admin, ownProposed, { ...editablePage, statut: 'completed' }), false);
+  assert.equal(canEditBubble(admin, { ...ownProposed, statut: 'Rejeté' }, editablePage), true);
+  assert.equal(canEditBubble(admin, ownProposed, { ...editablePage, statut: 'completed' }), true);
+  assert.equal(canEditBubble(moderator, { ...ownProposed, statut: 'Validé' }, editablePage), false);
+  assert.equal(canEditBubble(moderator, ownProposed, { ...editablePage, statut: 'completed' }), false);
 });
 
 test('delete and submit keep their explicit administrative boundaries', () => {

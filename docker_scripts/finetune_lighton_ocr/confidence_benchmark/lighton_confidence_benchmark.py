@@ -142,7 +142,7 @@ def fetch_validated_bubbles(
     offset = 0
     while True:
         response = (
-            supabase.table("bulles")
+            supabase.table("ocr_human_ground_truth")
             .select("id,x,y,w,h,texte_propose,id_page,pages(url_image)")
             .eq("statut", status)
             .range(offset, offset + page_size - 1)
@@ -302,7 +302,7 @@ def export_ground_truth(args: argparse.Namespace) -> dict[str, Any]:
     report = {
         "created_at": now_iso(),
         "source": {
-            "table": "bulles",
+            "table": "ocr_human_ground_truth",
             "status": args.status,
             "ground_truth_field": "texte_propose",
             "image_relation": "pages(url_image)",

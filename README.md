@@ -153,6 +153,7 @@ R2_ENDPOINT=...
 R2_PUBLIC_URL=... # réservé aux couvertures publiques
 GOOGLE_API_KEY=...
 VOYAGE_API_KEY=...
+OCR_BATCH_ENABLED=false # true après les migrations OCR, réservé aux Admins
 ```
 
 Créer `frontend/.env.local` :
@@ -272,6 +273,7 @@ Les pipelines d’export, d’entraînement, d’évaluation et de publication s
 | OCR PP-OCRv6 dans le navigateur | [`documentation/ppocrv6_bubble_line_recognition.md`](documentation/ppocrv6_bubble_line_recognition.md) |
 | Modèles d’ordre de lecture | [`documentation/reading_order_ml.md`](documentation/reading_order_ml.md) |
 | Expériences sur l’ordre de lecture | [`documentation/reading_order_experiments.md`](documentation/reading_order_experiments.md) |
+| Transcription d’un chapitre par lot OCR | [`documentation/ocr_batch_redesign.md`](documentation/ocr_batch_redesign.md) |
 | Provenance des benchmarks | [`documentation/generated/model-benchmarks.md`](documentation/generated/model-benchmarks.md) |
 | Backend OCR de l’application de bureau | [`desktop_backend/README.md`](desktop_backend/README.md) |
 | Suivi des entraînements | [`docker_scripts/TRAINING_JOBS.md`](docker_scripts/TRAINING_JOBS.md) |

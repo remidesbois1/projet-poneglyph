@@ -33,8 +33,9 @@ export class FalconWebGPU {
         ort.env.wasm.proxy = false;
         ort.env.webgpu.powerPreference = 'high-performance';
         onProgress({ file: 'Configuration Falcon', progress: 0 });
-        let modelBase = FALCON_MODEL_BASE;
-        if (!process.env.NEXT_PUBLIC_FALCON_MODEL_BASE && process.env.NODE_ENV === 'development') {
+        let modelBase = options.batch ? `https://huggingface.co/${options.batch.repository}/resolve/${options.batch.artifactRevision}/onnx` : FALCON_MODEL_BASE;
+        this.batchIdentity = options.batch || null;
+        if (!options.batch && !process.env.NEXT_PUBLIC_FALCON_MODEL_BASE && process.env.NODE_ENV === 'development') {
             const localBase = new URL('/models/falcon-ocr', self.location.origin).href;
             const local = await fetch(`${localBase}/browser_manifest.json`, { method: 'HEAD' }).catch(() => null);
             if (local?.ok) modelBase = localBase;
@@ -150,7 +151,8 @@ export class FalconWebGPU {
                 }
             }
             const rawText = this.tokenizer.decode(generated, { skip_special_tokens: false, clean_up_tokenization_spaces: false });
-            return { text: rawText.trim(), rawText,
+            return { text: rawText.trim(), rawText, artifactRevision: this.batchIdentity?.artifactRevision || null,
+                maxNewTokens: this.manifest.max_new_tokens,
                 provider: 'webgpu', gpu: this.gpuName, tokenLimit: !finished,
                 implementation: fused ? 'wgsl-fused' : 'onnx', diagnostics: fused?.stats(),
                 accelerationFallback: this.fusedFallback || undefined,

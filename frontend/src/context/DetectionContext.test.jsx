@@ -7,6 +7,7 @@ class WorkerMock {
     constructor() {
         this.listeners = new Map();
         this.postMessage = vi.fn();
+        this.terminate = vi.fn();
         WorkerMock.instances.push(this);
     }
 
