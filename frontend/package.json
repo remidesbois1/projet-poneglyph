@@ -12,6 +12,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc -p tsconfig.check.json",
     "tauri": "tauri",
     "test": "vitest run",
     "sync:onnx": "node scripts/sync-onnx-assets.mjs"

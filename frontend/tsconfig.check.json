@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": false,
+    "noImplicitAny": false,
+    "incremental": false,
+    "plugins": []
+  },
+  "include": [
+    "../packages/shared/src/**/*.js",
+    "src/lib/*.js"
+  ],
+  "exclude": [
+    "**/*.test.js"
+  ]
+}
