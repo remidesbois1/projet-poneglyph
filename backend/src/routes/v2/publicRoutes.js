@@ -1,7 +1,7 @@
 const express = require('express');
 
 const { supabaseAdmin } = require('../../config/supabaseClient');
-const { publicApiAccessMiddleware } = require('../../middleware/publicApiAccess');
+const { fetchPage } = require('../../utils/supabaseQueries');
 const { VALIDATED_BUBBLE_STATUS, getPageImagePath } = require('../../utils/publicMedia');
 
 const SERIES_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -80,6 +80,34 @@ function createPagination(req, { page, pageSize }, totalItems) {
 
 function createPublicV2Repository(client = supabaseAdmin) {
   return {
+    listSeries(range) {
+      return fetchPage((options) => client
+        .from('mangas')
+        .select('id, slug, titre', options)
+        .eq('enabled', true)
+        .order('slug', { ascending: true }), range);
+    },
+
+    async findSeries(seriesSlug) {
+      const { data, error } = await client
+        .from('mangas')
+        .select('id, slug, titre')
+        .eq('slug', seriesSlug)
+        .eq('enabled', true)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    listVolumes(seriesId, range) {
+      return fetchPage((options) => client
+        .from('tomes')
+        .select('id, numero, titre', options)
+        .eq('manga_id', seriesId)
+        .order('numero', { ascending: true })
+        .order('id', { ascending: true }), range);
+    },
+
     async findVolume(seriesSlug, volumeNumber) {
       const { data, error } = await client
         .from('tomes')
@@ -92,16 +120,13 @@ function createPublicV2Repository(client = supabaseAdmin) {
       return data;
     },
 
-    async listChapters(volumeId, { from, to }) {
-      const { data, error, count } = await client
+    listChapters(volumeId, range) {
+      return fetchPage((options) => client
         .from('chapitres')
-        .select('id, numero, titre', { count: 'exact' })
+        .select('id, numero, titre', options)
         .eq('id_tome', volumeId)
         .order('numero', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to);
-      if (error) throw error;
-      return { rows: data || [], total: count || 0 };
+        .order('id', { ascending: true }), range);
     },
 
     async findPages(seriesSlug, chapterNumber, pageNumber) {
@@ -133,19 +158,16 @@ function createPublicV2Repository(client = supabaseAdmin) {
       return data || [];
     },
 
-    async listBubbles(pageId, { from, to }) {
-      const { data, error, count } = await client
+    listBubbles(pageId, range) {
+      return fetchPage((options) => client
         .from('bulles')
-        .select('id, texte_propose, order', { count: 'exact' })
+        .select('id, texte_propose, order', options)
         .eq('id_page', pageId)
         .eq('statut', VALIDATED_BUBBLE_STATUS)
         .not('texte_propose', 'is', null)
         .neq('texte_propose', '')
         .order('order', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to);
-      if (error) throw error;
-      return { rows: data || [], total: count || 0 };
+        .order('id', { ascending: true }), range);
     },
   };
 }
@@ -166,12 +188,59 @@ function getPublicMetadata(description) {
   }
 }
 
+function toSeries(series) {
+  return { id: series.id, slug: series.slug, title: series.titre };
+}
+
+function toVolume(volume, series) {
+  return {
+    id: volume.id,
+    number: volume.numero,
+    title: volume.titre,
+    series_id: series.id,
+    series_slug: series.slug,
+  };
+}
+
 function createPublicV2Router({
   repository = createPublicV2Repository(),
-  accessMiddleware = publicApiAccessMiddleware,
 } = {}) {
   const router = express.Router();
-  router.use(accessMiddleware);
+
+  router.get('/series', async (req, res) => {
+    try {
+      const pagination = parsePagination(req.query);
+      const series = await repository.listSeries(pagination);
+      return res.json({
+        data: series.rows.map(toSeries),
+        ...createPagination(req, pagination, series.total),
+      });
+    } catch (error) {
+      if (error?.statusCode === 400) return res.status(400).json({ error: error.message });
+      console.error('[Public API v2] Series listing failed:', error);
+      return res.status(500).json({ error: 'Internal Server Error' });
+    }
+  });
+
+  router.get('/series/:seriesSlug/volumes', async (req, res) => {
+    try {
+      const seriesSlug = parseSeriesSlug(req.params.seriesSlug);
+      const pagination = parsePagination(req.query);
+      const series = await repository.findSeries(seriesSlug);
+      if (!series) return res.status(404).json({ error: 'Series not found.' });
+
+      const volumes = await repository.listVolumes(series.id, pagination);
+      return res.json({
+        series: toSeries(series),
+        data: volumes.rows.map((volume) => toVolume(volume, series)),
+        ...createPagination(req, pagination, volumes.total),
+      });
+    } catch (error) {
+      if (error?.statusCode === 400) return res.status(400).json({ error: error.message });
+      console.error('[Public API v2] Volume listing failed:', error);
+      return res.status(500).json({ error: 'Internal Server Error' });
+    }
+  });
 
   router.get('/series/:seriesSlug/volumes/:volumeNumber/chapters', async (req, res) => {
     try {
@@ -185,18 +254,8 @@ function createPublicV2Router({
       const series = volume.mangas;
       const pageMetadata = createPagination(req, pagination, chapters.total);
       return res.json({
-        series: {
-          id: series.id,
-          slug: series.slug,
-          title: series.titre,
-        },
-        volume: {
-          id: volume.id,
-          number: volume.numero,
-          title: volume.titre,
-          series_id: series.id,
-          series_slug: series.slug,
-        },
+        series: toSeries(series),
+        volume: toVolume(volume, series),
         data: chapters.rows.map((chapter) => ({
           id: chapter.id,
           series_id: series.id,
@@ -210,7 +269,7 @@ function createPublicV2Router({
       });
     } catch (error) {
       if (error?.statusCode === 400) return res.status(400).json({ error: error.message });
-      console.error('[Public API v2] Chapter listing failed.');
+      console.error('[Public API v2] Chapter listing failed:', error);
       return res.status(500).json({ error: 'Internal Server Error' });
     }
   });
@@ -258,7 +317,7 @@ function createPublicV2Router({
       });
     } catch (error) {
       if (error?.statusCode === 400) return res.status(400).json({ error: error.message });
-      console.error('[Public API v2] Page lookup failed.');
+      console.error('[Public API v2] Page lookup failed:', error);
       return res.status(500).json({ error: 'Internal Server Error' });
     }
   });

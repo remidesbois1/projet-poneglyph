@@ -40,31 +40,9 @@ function toPublicBubbleDto(bubble) {
   };
 }
 
-async function keepValidatedBubbleRows(client, rows, { chunkSize = 500 } = {}) {
-  const candidates = Array.isArray(rows) ? rows : [];
-  const ids = candidates.map((row) => row?.id).filter((id) => id !== null && id !== undefined);
-  if (ids.length === 0) return [];
-
-  const validatedIds = new Set();
-  for (let start = 0; start < ids.length; start += chunkSize) {
-    const chunk = ids.slice(start, start + chunkSize);
-    const { data, error } = await client
-      .from('bulles')
-      .select('id')
-      .eq('statut', VALIDATED_BUBBLE_STATUS)
-      .in('id', chunk);
-
-    if (error) throw error;
-    for (const row of data || []) validatedIds.add(row.id);
-  }
-
-  return candidates.filter((row) => validatedIds.has(row.id));
-}
-
 module.exports = {
   VALIDATED_BUBBLE_STATUS,
   getPageImagePath,
-  keepValidatedBubbleRows,
   toPageDto,
   toPublicBubbleDto,
 };

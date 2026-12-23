@@ -9,34 +9,110 @@ const {
   publicApiSpec,
 } = require('../src/openapi/publicApi');
 
+const { createPublicV1Router } = require('../src/routes/v1/publicRoutes');
+const { createPublicV2Repository, createPublicV2Router } = require('../src/routes/v2/publicRoutes');
+const { withApp } = require('./helpers/routeHarness');
+const { MANGAS, createFakeSupabase, inChapter } = require('./helpers/fakeSupabase');
+
 const repositoryRoot = path.join(__dirname, '..', '..');
 
-function extractGetRoutes(sourcePath, mountPath) {
-  const source = fs.readFileSync(sourcePath, 'utf8');
-  const routes = [];
-  const pattern = /router\.get\(\s*['"]([^'"]+)['"]/g;
-  for (const match of source.matchAll(pattern)) {
-    const openApiPath = match[1].replace(/:([A-Za-z0-9_]+)/g, '{$1}');
-    routes.push(`${mountPath}${openApiPath}`);
+// The few JSON Schema keywords used by the contract.
+function assertMatches(schema, value, at = '$') {
+  if (schema.$ref) return assertMatches(publicApiSpec.components.schemas[schema.$ref.split('/').pop()], value, at);
+  const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value;
+  assert.ok([schema.type].flat().includes(actual), `${at}: expected ${schema.type}, received ${actual}`);
+  if (actual === 'array') value.forEach((item, index) => assertMatches(schema.items, item, `${at}[${index}]`));
+  if (actual !== 'object') return undefined;
+  for (const name of schema.required || []) assert.ok(name in value, `${at}.${name} is missing`);
+  for (const [name, child] of Object.entries(value)) {
+    if (schema.properties?.[name]) assertMatches(schema.properties[name], child, `${at}.${name}`);
+    else assert.notEqual(schema.additionalProperties, false, `${at}.${name} is not documented`);
   }
-  return routes.sort();
+  return undefined;
 }
 
-test('OpenAPI declares every mounted public route and no removed README routes', () => {
-  const v1Source = path.join(__dirname, '..', 'src', 'routes', 'v1', 'publicRoutes.js');
-  const v2Source = path.join(__dirname, '..', 'src', 'routes', 'v2', 'publicRoutes.js');
-  const runtimeV1 = extractGetRoutes(v1Source, '/v1');
-  const runtimeV2 = extractGetRoutes(v2Source, '/v2');
+function listGetRoutes(router, mountPath) {
+  return router.stack
+    .filter((layer) => layer.route?.methods.get)
+    .map((layer) => `${mountPath}${layer.route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')}`)
+    .sort();
+}
+
+// One published series with one volume, chapter, page and bubble.
+function createCatalogue() {
+  const [series] = MANGAS;
+  const page = { id: 31, numero_page: 1, description: { content: 'x', metadata: { arc: 'Romance Dawn', characters: ['Luffy'] } }, ...inChapter(series) };
+  Object.assign(page.chapitres, { id: 21, titre: 'Romance Dawn' });
+  Object.assign(page.chapitres.tomes, { id: 11, titre: null });
+  return createFakeSupabase({ tables: {
+    mangas: MANGAS,
+    tomes: [{ id: 11, numero: 1, titre: null, cover_url: null, manga_id: series.id, mangas: { ...series }, chapitres: [{ id: 21, numero: 1, titre: 'Romance Dawn' }] }],
+    chapitres: [{ id: 21, id_tome: 11, numero: 1, titre: 'Romance Dawn', tomes: page.chapitres.tomes, pages: [{ id: 31, bulles: [{ statut: 'Validé', count: 1 }] }] }],
+    pages: [page],
+    bulles: [{ id: 41, id_page: 31, texte_propose: 'Je serai le roi des pirates !', order: null, statut: 'Validé', pages: page }],
+  } }).client;
+}
+
+function mountPublicApi(app) {
+  const client = createCatalogue();
+  app.use('/v1', createPublicV1Router({ client }));
+  app.use('/v2', createPublicV2Router({ repository: createPublicV2Repository(client) }));
+}
+
+test('OpenAPI declares every public route and nothing else', () => {
+  const runtimeV1 = listGetRoutes(createPublicV1Router({ client: {} }), '/v1');
+  const runtimeV2 = listGetRoutes(createPublicV2Router({ repository: {} }), '/v2');
   assert.deepEqual(runtimeV1, [...PUBLIC_API_ROUTE_PATHS.v1].sort());
   assert.deepEqual(runtimeV2, [...PUBLIC_API_ROUTE_PATHS.v2].sort());
+  assert.deepEqual(Object.keys(publicApiSpec.paths).sort(), ['/openapi.json', ...runtimeV1, ...runtimeV2].sort());
+});
 
-  const documentedRoutes = Object.keys(publicApiSpec.paths).sort();
-  assert.deepEqual(documentedRoutes, ['/openapi.json', ...runtimeV1, ...runtimeV2].sort());
+test('real v2 responses match their documented schema, errors included', async () => {
+  await withApp(mountPublicApi, async (url) => {
+    for (const path of PUBLIC_API_ROUTE_PATHS.v2) {
+      const { responses, parameters } = publicApiSpec.paths[path].get;
+      const target = path.replace(/{(\w+)}/g, (_match, name) => parameters.find((parameter) => parameter.name === name).example);
+      for (const [suffix, status] of [['', 200], ['?page=9', 200], ['?page_size=101', 400]]) {
+        const response = await fetch(url + target + suffix);
+        assert.equal(response.status, status, target + suffix);
+        assertMatches(responses[status].content['application/json'].schema, await response.json(), target + suffix);
+      }
+      if (!path.includes('{')) continue;
+      const missing = await fetch(url + target.replace('one-piece', 'unknown'));
+      assert.equal(missing.status, 404, target);
+      assertMatches(responses[404].content['application/json'].schema, await missing.json());
+    }
+  });
+});
 
-  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
-  assert.match(indexSource, /app\.use\('\/v1', publicLimiter, publicRoutes\)/);
-  assert.match(indexSource, /app\.use\('\/v2', publicLimiter, publicV2Routes\)/);
-  assert.match(indexSource, /app\.get\('\/openapi\.json', publicLimiter/);
+test('v1 still answers on every documented path and announces its removal', async () => {
+  await withApp(mountPublicApi, async (url) => {
+    for (const path of PUBLIC_API_ROUTE_PATHS.v1) {
+      const response = await fetch(`${url}${path.replace(/{\w+}/g, '1')}${path.endsWith('search') ? '?q=pirates' : ''}`);
+      assert.equal(response.status, 200, path);
+      assert.match(response.headers.get('deprecation'), /^@\d+$/);
+      assert.ok(Date.parse(response.headers.get('sunset')) > Date.UTC(2027, 0, 1));
+      assert.match(response.headers.get('link'), /rel="successor-version"/);
+    }
+    const search = await (await fetch(`${url}/v1/search?q=pirates`)).json();
+    assert.deepEqual(search.results[0], {
+      id: 41, type: 'bubble', content: 'Je serai le roi des pirates !', url: '/api/pages/31/image', context: { tome: 1, chapter: 1, page: 1 },
+    });
+    assert.equal((await fetch(`${url}/v1/quotes/random?min_length=200`)).status, 404);
+  });
+});
+
+test('every v2 operation documents limits, bans and a valid example', () => {
+  for (const path of PUBLIC_API_ROUTE_PATHS.v2) {
+    const { responses } = publicApiSpec.paths[path].get;
+    for (const status of ['400', '403', '429', '500']) assert.ok(responses[status], `${path} must document ${status}`);
+    assert.ok(responses[429].headers['Retry-After']);
+    for (const [status, { content }] of Object.entries(responses)) {
+      const { schema, example } = content['application/json'];
+      assert.ok(example, `${path} ${status} needs an example`);
+      assertMatches(schema, example, `${path} ${status} example`);
+    }
+  }
 });
 
 test('OpenAPI 3.1 operations are uniquely identified and mark only v1 deprecated', () => {
@@ -72,7 +148,6 @@ test('README documents the supported versions and contains no fictitious public 
   assert.match(readme, /\*\*v2\*\* \| Stable, recommandée/);
   assert.match(readme, /\*\*v1\*\* \| Dépréciée/);
   assert.match(readme, /\/series\/\{seriesSlug\}\/volumes\/\{volumeNumber\}\/chapters/);
-  assert.doesNotMatch(readme, /`\/series`\s*\|/);
   assert.doesNotMatch(readme, /`\/tomes\/:id`/);
   assert.doesNotMatch(readme, /`\/pages\/:id`/);
 });

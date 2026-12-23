@@ -60,10 +60,7 @@ test('v2 chapter lists are scoped by series and expose stable IDs with standard 
       };
     },
   };
-  const router = createPublicV2Router({
-    repository,
-    accessMiddleware: (_req, _res, next) => next(),
-  });
+  const router = createPublicV2Router({ repository });
 
   await withServer(router, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/series/one-piece/volumes/1/chapters?page=2&page_size=2`);
@@ -103,10 +100,7 @@ test('v2 page lookup keeps the series scope and paginates validated bubbles', as
       return { rows: [{ id: 41, texte_propose: 'Je serai le roi des pirates !', order: 1 }], total: 2 };
     },
   };
-  const router = createPublicV2Router({
-    repository,
-    accessMiddleware: (_req, _res, next) => next(),
-  });
+  const router = createPublicV2Router({ repository });
 
   await withServer(router, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/series/one-piece/chapters/1/pages/3?page=1&page_size=1`);
@@ -137,10 +131,7 @@ test('v2 rejects malformed routes and refuses ambiguous chapter numbers', async 
     async listChapters() { return { rows: [], total: 0 }; },
     async findPages() { lookups += 1; return [PAGE, { ...PAGE, id: 32 }]; },
   };
-  const router = createPublicV2Router({
-    repository,
-    accessMiddleware: (_req, _res, next) => next(),
-  });
+  const router = createPublicV2Router({ repository });
 
   await withServer(router, async (baseUrl) => {
     for (const path of [
@@ -214,36 +205,42 @@ test('v2 repository pushes series filters and pagination into single bounded que
   assert.deepEqual(bubbleQuery.range, [0, 49]);
 });
 
-test('public API access rules cache empty and populated ban lists', async () => {
+test('the ban list is cached, survives an outage and applies to the address Express resolved', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const answers = [
+    { data: [], error: null },
+    { data: [{ ip: '::ffff:203.0.113.7' }], error: null },
+    { data: null, error: { message: 'unreachable' } },
+  ];
   let reads = 0;
   let currentTime = 1_000;
   const client = {
-    from() {
-      return {
-        select: async () => {
-          reads += 1;
-          return { data: reads === 1 ? [] : [{ ip: '203.0.113.7' }], error: null };
-        },
-      };
-    },
+    from: () => ({ select: () => ({ abortSignal: async () => answers[reads++] }) }),
   };
   const middleware = createPublicApiAccessMiddleware({ client, cacheTtlMs: 100, now: () => currentTime });
-  const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
-  let nextCalls = 0;
-  const request = { headers: { 'cf-connecting-ip': '203.0.113.7' }, connection: {} };
+  const visit = async (request) => {
+    const response = { status(code) { this.statusCode = code; return this; }, json() {} };
+    let passed = false;
+    await middleware(request, response, () => { passed = true; });
+    return passed ? 200 : response.statusCode;
+  };
+  const banned = { ip: '203.0.113.7', headers: {} };
 
-  await middleware(request, response, () => { nextCalls += 1; });
-  await middleware(request, response, () => { nextCalls += 1; });
+  assert.equal(await visit(banned), 200);
+  assert.equal(await visit(banned), 200);
   assert.equal(reads, 1, 'an empty ban list must still be cached');
-  assert.equal(nextCalls, 2);
 
   currentTime += 101;
-  await middleware(request, response, () => { nextCalls += 1; });
-  assert.equal(reads, 2);
-  assert.equal(response.statusCode, 403);
-  assert.equal(nextCalls, 2);
-  assert.equal(getClientIp({ headers: { 'x-forwarded-for': '198.51.100.2, 10.0.0.1' }, connection: {} }), '198.51.100.2');
-  assert.equal(getClientIp({ headers: { 'cf-connecting-ip': ['::ffff:198.51.100.3'] }, connection: {} }), '198.51.100.3');
+  assert.equal(await visit(banned), 403);
+  const forged = { ...banned, headers: { 'cf-connecting-ip': '198.51.100.3', 'x-forwarded-for': '198.51.100.2' } };
+  assert.equal(await visit(forged), 403, 'a forged header must not lift the ban');
+  const framing = { ip: '198.51.100.9', headers: { 'cf-connecting-ip': '203.0.113.7' } };
+  assert.equal(await visit(framing), 200);
+
+  currentTime += 101;
+  assert.equal(await visit(banned), 403, 'the last known list applies while the database is down');
+  assert.equal(reads, 3);
+  assert.equal(getClientIp({ ip: '::ffff:198.51.100.3', headers: {} }), '198.51.100.3');
 });
 
 test('v2 parameter parsers reject coercion and bound page sizes', () => {
