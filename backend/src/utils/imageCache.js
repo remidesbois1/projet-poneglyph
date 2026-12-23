@@ -1,13 +1,13 @@
 const LRUCache = require('lru-cache');
 const crypto = require('crypto');
 
-const MAX_CACHE_SIZE_MB = 100;
+const MAX_CACHE_SIZE_BYTES = 100 * 1024 * 1024;
+// Bounds the full-size images held in memory at once: libvips already uses every core for each one.
+const MAX_CONCURRENT_IMAGE_JOBS = 4;
 
 const imageCache = new LRUCache({
-    max: MAX_CACHE_SIZE_MB * 1024 * 1024,
+    max: MAX_CACHE_SIZE_BYTES,
     length: (value) => (Buffer.isBuffer(value) ? value.length : 1024),
-    maxSize: MAX_CACHE_SIZE_MB * 1024 * 1024,
-    sizeCalculation: (value) => (Buffer.isBuffer(value) ? value.length : 1024)
 });
 
 const cacheKey = {
@@ -22,8 +22,48 @@ function getPageRevision(bubbles) {
     return crypto.createHash('md5').update(JSON.stringify(bubbles)).digest('hex').substring(0, 8);
 }
 
+function createJobQueue(maxConcurrent) {
+    const waiting = [];
+    let running = 0;
+    return async function run(job) {
+        if (running >= maxConcurrent) await new Promise((resolve) => waiting.push(resolve));
+        else running += 1;
+        try {
+            return await job();
+        } finally {
+            // A waiting job takes over the slot directly, so the count never exceeds the maximum.
+            if (waiting.length) waiting.shift()();
+            else running -= 1;
+        }
+    };
+}
+
+const runImageJob = createJobQueue(MAX_CONCURRENT_IMAGE_JOBS);
+const pendingImages = new Map();
+
+// Identical requests share one computation. Never call it from inside a running image job:
+// nested jobs could wait for each other's slot.
+function getOrCreateImage(key, create) {
+    const cached = imageCache.get(key);
+    if (cached) return Promise.resolve(cached);
+    let pending = pendingImages.get(key);
+    if (!pending) {
+        pending = create()
+            .then((buffer) => {
+                imageCache.set(key, buffer);
+                return buffer;
+            })
+            .finally(() => pendingImages.delete(key));
+        pendingImages.set(key, pending);
+    }
+    return pending;
+}
+
 module.exports = {
     imageCache,
     cacheKey,
-    getPageRevision
+    createJobQueue,
+    getOrCreateImage,
+    getPageRevision,
+    runImageJob
 };

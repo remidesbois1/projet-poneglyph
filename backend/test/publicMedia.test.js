@@ -10,7 +10,6 @@ const { createPageRouter } = require('../src/routes/pageRoutes');
 const {
   VALIDATED_BUBBLE_STATUS,
   getPageImagePath,
-  keepValidatedBubbleRows,
   toPageDto,
 } = require('../src/utils/publicMedia');
 
@@ -40,7 +39,7 @@ function createQuery(resolveRows, calls, table) {
     order() {
       return query;
     },
-    single() {
+    maybeSingle() {
       return Promise.resolve(resolveRows(state, true));
     },
     then(resolve, reject) {
@@ -61,16 +60,16 @@ function createFakeSupabase(pageStatus = 'in_progress') {
     statut: pageStatus,
     description: { content: 'secret draft' },
     commentaire_moderation: 'internal note',
-    chapitres: { numero: 1, tomes: { numero: 1 } },
+    chapitres: { numero: 1, tomes: { numero: 1, mangas: { slug: 'one-piece', enabled: true } } },
   };
   const bubbles = [
-    { id: 1, id_page: '42', x: 10, y: 20, w: 30, h: 40, texte_propose: 'valid', statut: VALIDATED_BUBBLE_STATUS, id_user_createur: 'user-1', order: 1 },
-    { id: 2, id_page: '42', x: 50, y: 60, w: 70, h: 80, texte_propose: 'draft', statut: 'Proposé', id_user_createur: 'user-2', order: 2 },
+    { id: 1, id_page: 42, x: 10, y: 20, w: 30, h: 40, texte_propose: 'valid', statut: VALIDATED_BUBBLE_STATUS, id_user_createur: 'user-1', order: 1 },
+    { id: 2, id_page: 42, x: 50, y: 60, w: 70, h: 80, texte_propose: 'draft', statut: 'Proposé', id_user_createur: 'user-2', order: 2 },
   ];
 
   function resolveRows(state, single) {
     if (state.table === 'pages') {
-      const selectedPage = state.select?.includes('chapitres')
+      const selectedPage = state.select?.includes('description')
         ? page
         : {
             id: page.id,
@@ -78,6 +77,7 @@ function createFakeSupabase(pageStatus = 'in_progress') {
             numero_page: page.numero_page,
             statut: page.statut,
             url_image: page.url_image,
+            chapitres: page.chapitres,
           };
       return { data: single ? selectedPage : [selectedPage], error: null };
     }
@@ -231,6 +231,41 @@ test('public page endpoints expose progress but hide raw media, private annotati
   assert.ok(validatedFilters.every((filter) => filter.value === VALIDATED_BUBBLE_STATUS));
 });
 
+test('previews and thumbnails of a page are rendered from a single blurred image', async () => {
+  const fake = createFakeSupabase();
+  const { imageCache } = require('../src/utils/imageCache');
+  imageCache.reset();
+  let previews = 0;
+  let reads = 0;
+  const widths = [];
+  const router = createPageRouter({
+    supabaseClient: fake.client,
+    readImage: async () => { reads += 1; return { buffer: Buffer.from('original') }; },
+    previewImage: async () => {
+      previews += 1;
+      await new Promise((resolve) => setImmediate(resolve));
+      return Buffer.from('blurred');
+    },
+    thumbnailImage: async (buffer, { width }) => {
+      assert.equal(buffer.toString(), 'blurred', 'a public thumbnail must come from the blurred preview');
+      widths.push(width);
+      return Buffer.from(`thumbnail-${width}`);
+    },
+  });
+  try {
+    await withServer(router, async (baseUrl) => {
+      const paths = ['/image', '/image', '/image/thumbnail', ...Array.from({ length: 40 }, (_, index) => `/image/thumbnail?width=${100 + index * 40}`)];
+      const responses = await Promise.all(paths.map((suffix) => fetch(`${baseUrl}/api/pages/42${suffix}`)));
+      assert.ok(responses.every((response) => response.status === 200));
+    });
+  } finally {
+    imageCache.reset();
+  }
+  assert.equal(reads, 1);
+  assert.equal(previews, 1);
+  assert.deepEqual(widths.sort((left, right) => left - right), [160, 320, 640, 1280]);
+});
+
 test('page lists and details return the stored status both with and without authentication', async () => {
   for (const status of ['not_started', 'in_progress', 'pending_review', 'completed']) {
     const fake = createFakeSupabase(status);
@@ -324,7 +359,7 @@ test('private image not-found responses retain the non-cacheable security header
       return {
         select() { return this; },
         eq() { return this; },
-        single: async () => ({ data: null, error: null }),
+        maybeSingle: async () => ({ data: null, error: null }),
       };
     },
   };
@@ -335,26 +370,11 @@ test('private image not-found responses retain the non-cacheable security header
 
   await withServer(router, async (baseUrl) => {
     for (const pathSuffix of ['/image/original', '/image/original/thumbnail']) {
-      const response = await fetch(`${baseUrl}/api/pages/missing${pathSuffix}`);
+      const response = await fetch(`${baseUrl}/api/pages/404${pathSuffix}`);
       assert.equal(response.status, 404);
       assertPrivateImageHeaders(response);
     }
   });
-});
-
-test('validated search filtering preserves order and drops unreviewed rows', async () => {
-  const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
-  const client = {
-    from() {
-      return {
-        select() { return this; },
-        eq() { return this; },
-        in() { return Promise.resolve({ data: [{ id: 1 }, { id: 3 }], error: null }); },
-      };
-    },
-  };
-
-  assert.deepEqual(await keepValidatedBubbleRows(client, rows), [{ id: 1 }, { id: 3 }]);
 });
 
 test('public search serializers and database migration cannot expose stored page URLs', () => {

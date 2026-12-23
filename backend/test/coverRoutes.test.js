@@ -34,7 +34,7 @@ test('cover thumbnails only read paths below the configured covers prefix', asyn
       return { buffer: Buffer.from('cover') };
     },
     thumbnailImage: async (_buffer, options) => {
-      assert.equal(options.width, 360);
+      assert.equal(options.width, 320);
       return Buffer.from('cover-thumbnail');
     },
   });

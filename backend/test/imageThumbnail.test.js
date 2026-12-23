@@ -7,11 +7,15 @@ const {
   createPageMiniature,
 } = require('../src/utils/imageThumbnail');
 
-test('thumbnail widths are bounded to safe server-side limits', () => {
+test('any requested thumbnail width snaps to one of four sizes', () => {
   assert.equal(getThumbnailWidth('640'), 640);
-  assert.equal(getThumbnailWidth('4'), 96);
-  assert.equal(getThumbnailWidth('99999'), 1600);
+  assert.equal(getThumbnailWidth('4'), 160);
+  assert.equal(getThumbnailWidth('99999'), 1280);
+  assert.equal(getThumbnailWidth('360'), 320);
+  assert.equal(getThumbnailWidth('480'), 640, 'the sharper size wins a tie');
   assert.equal(getThumbnailWidth('invalid'), 640);
+  const sizes = new Set(Array.from({ length: 2_000 }, (_, width) => getThumbnailWidth(width)));
+  assert.equal(sizes.size, 4);
 });
 
 test('thumbnails use high-quality server-side resizing without enlargement', async () => {

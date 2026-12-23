@@ -25,7 +25,7 @@ test('manga cover thumbnails are generated server-side from the stored cover', a
       const query = {
         select() { return query; },
         eq() { return query; },
-        single() { return Promise.resolve({ data: { cover_url: 'r2://public/covers/one-piece.jpg' }, error: null }); },
+        maybeSingle() { return Promise.resolve({ data: { cover_url: 'r2://public/covers/one-piece.jpg' }, error: null }); },
       };
       return query;
     },
@@ -38,7 +38,7 @@ test('manga cover thumbnails are generated server-side from the stored cover', a
       return { buffer: Buffer.from('cover') };
     },
     thumbnailImage: async (_buffer, options) => {
-      assert.equal(options.width, 600);
+      assert.equal(options.width, 640);
       return Buffer.from('cover-thumbnail');
     },
   });

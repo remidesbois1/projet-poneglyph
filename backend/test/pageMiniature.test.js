@@ -24,7 +24,7 @@ function fakePages(getPage) {
     assert.equal(table, 'pages', 'miniatures do not need annotation queries');
     const query = {
       select: () => query, eq: () => query,
-      single: async () => ({ data: getPage(), error: null }),
+      maybeSingle: async () => ({ data: getPage() && { ...getPage(), chapitres: { tomes: { mangas: { enabled: true } } } }, error: null }),
     };
     return query;
   } };

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { imageCache, cacheKey, getPageRevision } = require('../src/utils/imageCache');
+const { imageCache, cacheKey, createJobQueue, getOrCreateImage, getPageRevision } = require('../src/utils/imageCache');
 const LRUCache = require('lru-cache');
 
 function clearCache(cache) {
@@ -109,4 +109,37 @@ test('getPageRevision generates deterministic MD5 hashes', () => {
   assert.notEqual(rev1, rev3, 'Modified bubbles must produce a new revision hash');
   assert.equal(getPageRevision([]), '0', 'Empty bubbles array returns "0"');
   assert.equal(getPageRevision(null), '0', 'Null bubbles returns "0"');
+});
+
+test('identical image requests share one computation, and a failure is not remembered', async () => {
+  let runs = 0;
+  const create = async () => {
+    runs += 1;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (runs === 1) throw new Error('storage down');
+    return Buffer.from('image');
+  };
+  const failed = await Promise.allSettled([getOrCreateImage('shared', create), getOrCreateImage('shared', create)]);
+  assert.ok(failed.every((result) => result.status === 'rejected'));
+  assert.equal(runs, 1);
+  await Promise.all([getOrCreateImage('shared', create), getOrCreateImage('shared', create)]);
+  assert.equal((await getOrCreateImage('shared', create)).toString(), 'image');
+  assert.equal(runs, 2);
+  imageCache.del('shared');
+});
+
+test('the job queue never runs more than its maximum, even after a failure', async () => {
+  const run = createJobQueue(2);
+  let running = 0;
+  let peak = 0;
+  const results = await Promise.allSettled(Array.from({ length: 9 }, (_, index) => run(async () => {
+    running += 1;
+    peak = Math.max(peak, running);
+    await new Promise((resolve) => setImmediate(resolve));
+    running -= 1;
+    if (index === 0) throw new Error('broken image');
+    return index;
+  })));
+  assert.equal(peak, 2);
+  assert.deepEqual(results.slice(1).map((result) => result.value), [1, 2, 3, 4, 5, 6, 7, 8]);
 });

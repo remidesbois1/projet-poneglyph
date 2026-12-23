@@ -1,6 +1,8 @@
 const sharp = require('sharp');
 
-const BLUR_SIGMA = 13;
+// Blurring happens at a fixed small width, so a page is equally unreadable whatever the scan size.
+const BLUR_WIDTH = 640;
+const BLUR_SIGMA_RATIO = 0.0125;
 const REVEAL_PADDING_RATIO = 0.005;
 const MIN_REVEAL_PADDING = 6;
 
@@ -47,27 +49,34 @@ function getBubbleRevealBoxes(bubbles, imageWidth, imageHeight) {
     .filter(Boolean);
 }
 
+// The preview keeps the size of the original: bubble coordinates are expressed in its pixels.
 async function createPublicPreviewImage(imageBuffer, bubbles) {
-  const image = sharp(imageBuffer);
-  const metadata = await image.metadata();
-  const imageWidth = metadata.width;
-  const imageHeight = metadata.height;
+  const { data: pixels, info } = await sharp(imageBuffer)
+    .rotate()
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const raw = { width: info.width, height: info.height, channels: info.channels };
 
-  if (!imageWidth || !imageHeight) {
-    throw new Error('Image dimensions are required to protect public preview');
-  }
-
-  const revealBoxes = getBubbleRevealBoxes(bubbles, imageWidth, imageHeight);
   const revealComposites = await Promise.all(
-    revealBoxes.map(async (box) => ({
-      input: await sharp(imageBuffer).extract(box).toBuffer(),
+    getBubbleRevealBoxes(bubbles, raw.width, raw.height).map(async (box) => ({
+      input: await sharp(pixels, { raw }).extract(box).toBuffer(),
+      raw: { width: box.width, height: box.height, channels: raw.channels },
       left: box.left,
       top: box.top
     }))
   );
 
-  return sharp(imageBuffer)
-    .blur(BLUR_SIGMA)
+  const blurWidth = Math.min(BLUR_WIDTH, raw.width);
+  const blurred = await sharp(pixels, { raw })
+    .resize({ width: blurWidth })
+    .blur(Math.max(0.3, blurWidth * BLUR_SIGMA_RATIO))
+    .toBuffer({ resolveWithObject: true });
+
+  return sharp(blurred.data, {
+    raw: { width: blurred.info.width, height: blurred.info.height, channels: blurred.info.channels }
+  })
+    .resize({ width: raw.width, height: raw.height, fit: 'fill' })
     .composite(revealComposites)
     .avif({
       quality: 45,

@@ -1,11 +1,16 @@
 const express = require('express');
-const { supabase } = require('../config/supabaseClient');
+const { supabaseAdmin } = require('../config/supabaseClient');
+const { optionalAuthMiddleware } = require('../middleware/auth');
+const { isStaffRequest } = require('../utils/mangaVisibility');
 const { readPageImage } = require('../utils/pageStorage');
 const { createImageThumbnail, getThumbnailWidth } = require('../utils/imageThumbnail');
-const { imageCache, cacheKey } = require('../utils/imageCache');
+const { cacheKey, getOrCreateImage, runImageJob } = require('../utils/imageCache');
+
+const MANGA_COLUMNS = 'id, slug, titre, description, cover_url, enabled, created_at';
 
 function createMangaRouter({
-    supabaseClient = supabase,
+    supabaseClient = supabaseAdmin,
+    optionalAuth = optionalAuthMiddleware,
     readImage = readPageImage,
     thumbnailImage = createImageThumbnail,
 } = {}) {
@@ -16,7 +21,7 @@ router.get('/', async (req, res) => {
     try {
         const { data, error } = await supabaseClient
             .from('mangas')
-            .select('*')
+            .select(MANGA_COLUMNS)
             .eq('enabled', true)
             .order('titre', { ascending: true });
 
@@ -24,7 +29,7 @@ router.get('/', async (req, res) => {
 
         res.json(data);
     } catch (error) {
-        console.error("Erreur mangs:", error);
+        console.error("Erreur mangas:", error);
         res.status(500).json({ error: "Erreur serveur" });
     }
 });
@@ -36,25 +41,18 @@ router.get('/:slug/cover/thumbnail', async (req, res) => {
             .select('cover_url')
             .eq('slug', req.params.slug)
             .eq('enabled', true)
-            .single();
+            .maybeSingle();
 
-        if (error || !manga?.cover_url) {
+        if (error) throw error;
+        if (!manga?.cover_url) {
             return res.status(404).json({ error: "Couverture non trouvée" });
         }
 
         const width = getThumbnailWidth(req.query.width, 600);
-        const path = manga.cover_url;
-        const key = cacheKey.cover({ path, width });
-        
-        let thumbnailBuffer;
-        
-        if (imageCache.has(key)) {
-            thumbnailBuffer = imageCache.get(key);
-        } else {
-            const { buffer: imageBuffer } = await readImage(manga.cover_url);
-            thumbnailBuffer = await thumbnailImage(imageBuffer, { width });
-            imageCache.set(key, thumbnailBuffer);
-        }
+        const thumbnailBuffer = await getOrCreateImage(cacheKey.cover({ path: manga.cover_url, width }), () => runImageJob(async () => {
+            const { buffer } = await readImage(manga.cover_url);
+            return thumbnailImage(buffer, { width });
+        }));
 
         res.set('Content-Type', 'image/avif');
         res.set('Cache-Control', 'public, max-age=86400');
@@ -67,18 +65,16 @@ router.get('/:slug/cover/thumbnail', async (req, res) => {
 });
 
 // Get manga by slug
-router.get('/:slug', async (req, res) => {
+router.get('/:slug', optionalAuth, async (req, res) => {
     try {
-        const { slug } = req.params;
         const { data, error } = await supabaseClient
             .from('mangas')
-            .select('*')
-            .eq('slug', slug)
-            .eq('enabled', true)
-            .single();
+            .select(MANGA_COLUMNS)
+            .eq('slug', req.params.slug)
+            .maybeSingle();
 
         if (error) throw error;
-        if (!data) return res.status(404).json({ error: "Manga non trouvé" });
+        if (!data || (!data.enabled && !await isStaffRequest(req, supabaseClient))) return res.status(404).json({ error: "Manga non trouvé" });
 
         res.json(data);
     } catch (error) {

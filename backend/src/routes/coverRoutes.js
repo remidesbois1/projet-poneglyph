@@ -1,6 +1,7 @@
 const express = require('express');
 const { readPageImage } = require('../utils/pageStorage');
 const { createImageThumbnail, getThumbnailWidth } = require('../utils/imageThumbnail');
+const { cacheKey, getOrCreateImage, runImageJob } = require('../utils/imageCache');
 
 function createCoverReference(path, publicUrlBase = process.env.R2_PUBLIC_URL) {
     const requestedPath = String(path || '').replace(/^\/+/, '');
@@ -14,8 +15,6 @@ function createCoverReference(path, publicUrlBase = process.env.R2_PUBLIC_URL) {
     return `${publicUrlBase.replace(/\/$/, '')}/${encodedPath}`;
 }
 
-const { imageCache, cacheKey } = require('../utils/imageCache');
-
 function createCoverRouter({
     readImage = readPageImage,
     thumbnailImage = createImageThumbnail,
@@ -26,19 +25,11 @@ function createCoverRouter({
     router.get('/thumbnail', async (req, res) => {
         try {
             const width = getThumbnailWidth(req.query.width, 512);
-            const path = req.query.path || '';
-            const key = cacheKey.cover({ path, width });
-
-            let thumbnailBuffer;
-
-            if (imageCache.has(key)) {
-                thumbnailBuffer = imageCache.get(key);
-            } else {
-                const reference = createCoverReference(path, publicUrlBase);
-                const { buffer: imageBuffer } = await readImage(reference);
-                thumbnailBuffer = await thumbnailImage(imageBuffer, { width });
-                imageCache.set(key, thumbnailBuffer);
-            }
+            const reference = createCoverReference(req.query.path, publicUrlBase);
+            const thumbnailBuffer = await getOrCreateImage(cacheKey.cover({ path: reference, width }), () => runImageJob(async () => {
+                const { buffer } = await readImage(reference);
+                return thumbnailImage(buffer, { width });
+            }));
 
             res.set('Content-Type', 'image/avif');
             res.set('Cache-Control', 'public, max-age=86400');

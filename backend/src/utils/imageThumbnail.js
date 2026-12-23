@@ -1,15 +1,18 @@
 const sharp = require('sharp');
 
+// Few sizes, so varying the width cannot flood the cache or the processor.
+const THUMBNAIL_WIDTHS = [160, 320, 640, 1280];
 const DEFAULT_THUMBNAIL_WIDTH = 640;
-const MIN_THUMBNAIL_WIDTH = 96;
-const MAX_THUMBNAIL_WIDTH = 1600;
 const PAGE_MINIATURE_HEIGHT = 128;
 const PAGE_MINIATURE_WIDTH = 192;
 
+// Snaps to the nearest allowed width, the larger one on a tie.
 function getThumbnailWidth(value, fallback = DEFAULT_THUMBNAIL_WIDTH) {
   const parsed = Number.parseInt(value, 10);
-  const width = Number.isFinite(parsed) ? parsed : fallback;
-  return Math.min(Math.max(width, MIN_THUMBNAIL_WIDTH), MAX_THUMBNAIL_WIDTH);
+  const requested = Number.isFinite(parsed) ? parsed : fallback;
+  return THUMBNAIL_WIDTHS.reduce((best, width) => (
+    Math.abs(width - requested) <= Math.abs(best - requested) ? width : best
+  ));
 }
 
 async function createImageThumbnail(imageBuffer, { width = DEFAULT_THUMBNAIL_WIDTH, quality = 72 } = {}) {
@@ -54,8 +57,7 @@ async function createPageMiniature(imageBuffer) {
 
 module.exports = {
   DEFAULT_THUMBNAIL_WIDTH,
-  MIN_THUMBNAIL_WIDTH,
-  MAX_THUMBNAIL_WIDTH,
+  THUMBNAIL_WIDTHS,
   getThumbnailWidth,
   createImageThumbnail,
   PAGE_MINIATURE_HEIGHT,
