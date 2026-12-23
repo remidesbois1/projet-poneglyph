@@ -24,7 +24,7 @@ export default function PrivacyPage() {
             <LegalSection title="Votre recherche">
                 <p>Le texte cherché est transmis à notre API, qui interroge la base de données. En mode « Sémantique », il est aussi envoyé à Voyage AI et à Google (API Gemini), qui le convertissent en valeurs comparables à celles des pages. Voyage AI reçoit ensuite ce texte et la description des pages trouvées pour les classer. Votre adresse IP ne leur est pas transmise : la demande part de notre serveur.</p>
                 <p>N’écrivez pas d’information personnelle dans le champ de recherche. La recherche figure dans l’adresse de la page, afin que vous puissiez partager un lien : elle reste donc dans l’historique de votre navigateur.</p>
-                <p>Le site n’enregistre plus les recherches depuis août 2026. Des journaux plus anciens, qui peuvent associer l’adresse e-mail d’un membre à ses recherches, existent encore en base. Ils ne servent plus et peuvent être supprimés sur demande.</p>
+                <p>Le site n’enregistre plus les recherches depuis août 2026, et les journaux plus anciens ont été supprimés.</p>
             </LegalSection>
 
             <LegalSection title="Votre adresse IP">
