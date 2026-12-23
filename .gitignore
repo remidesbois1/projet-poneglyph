@@ -63,3 +63,9 @@ docker_scripts/finetune_surya_ocr_bbox/hf-cache/
 docker_scripts/finetune_surya_ocr_bbox/outputs_surya_bbox/
 docker_scripts/finetune_surya_ocr_bbox/surya_bbox_dataset/
 
+
+# Local working directories (several GB, never versioned)
+/tmp/
+/output/
+docker_scripts/train_bubble_detector/Ultralytics/
+docker_scripts/train_bubble_detector/experiments/

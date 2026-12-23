@@ -8,3 +8,6 @@ backend/models
 **/.next
 **/target
 **/*.log
+
+**/.env*
+!**/.env.example
