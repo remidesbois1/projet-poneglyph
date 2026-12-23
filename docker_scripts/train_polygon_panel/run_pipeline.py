@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,16 +20,19 @@ sys.stderr.reconfigure(line_buffering=True)
 SCRIPT_DIR = Path(__file__).resolve().parent
 load_dotenv(SCRIPT_DIR / ".env")
 load_dotenv(SCRIPT_DIR.parent / ".env")
-DATASET_DIR = Path(os.getenv("POLYGON_DATASET_DIR", "/app/dataset"))
-OUTPUT_DIR = Path(os.getenv("POLYGON_OUTPUT_DIR", "/workspace/outputs_polygon_panel"))
-HF_REPO = os.getenv("HF_REPO", "Remidesbois/Yolo11-seg-Panel-Poneglyph")
-DEFAULT_MODEL = os.getenv("POLYGON_MODEL", "yolo11n-seg.pt")
+# The image is flat; in the repository common_training is one level up.
+sys.path[:0] = [str(SCRIPT_DIR), str(SCRIPT_DIR.parent)]
+from common_training.artifacts import source_revision  # noqa: E402
+from common_training.env import env_bool, step_environment, training_job_id, training_provider  # noqa: E402
+from common_training.provider import provider_from_env  # noqa: E402
+from common_training.publish_guard import publish_folder  # noqa: E402
 
-def env_bool(name: str, default: bool = False) -> bool:
-    value = os.getenv(name)
-    if value is None:
-        return default
-    return value.strip().lower() not in {"0", "false", "no", "off", ""}
+DATASET_DIR = Path(os.getenv("POLYGON_DATASET_DIR", "/workspace/dataset"))
+OUTPUT_DIR = Path(os.getenv("POLYGON_OUTPUT_DIR", "/workspace/outputs_polygon_panel"))
+HF_REPO = os.getenv("HF_REPO", "Remidesbois/poneglyph-panel-detector-fr")
+DEFAULT_MODEL = os.getenv("POLYGON_MODEL", "yolo11n-seg.pt")
+_FLAT = SCRIPT_DIR / "train_polygon.py"
+TRAIN_SCRIPT = str(_FLAT if _FLAT.exists() else SCRIPT_DIR.parents[1] / "scripts/polygon_case_annotator/train_polygon.py")
 
 
 def json_safe(value: Any) -> Any:
@@ -61,24 +62,9 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def run_step(label: str, script: str, *args: str) -> None:
     print(f"\n{'=' * 78}\n{label}\n{'=' * 78}", flush=True)
-    result = subprocess.run([sys.executable, "-u", script, *args], env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    result = subprocess.run([sys.executable, "-u", script, *args], env={**step_environment(script), "PYTHONUNBUFFERED": "1"})
     if result.returncode:
         raise RuntimeError(f"{script} a échoué avec le code {result.returncode}")
-
-
-def write_container_data_yaml() -> Path:
-    source = DATASET_DIR / "data.yaml"
-    if not source.exists():
-        raise FileNotFoundError(f"Dataset absent : {source}")
-    # Keep the generated YAML beside the dataset. train_polygon.py performs
-    # its fast preflight count relative to the YAML parent, so placing it in
-    # OUTPUT_DIR would make a valid /app/dataset look empty.
-    target = DATASET_DIR / "container_data.yaml"
-    target.write_text(
-        "path: /app/dataset\ntrain: train/images\nval: val/images\n\nnames:\n  0: case\n",
-        encoding="utf-8",
-    )
-    return target
 
 
 def _non_rectangular_score(values: list[float]) -> float:
@@ -162,7 +148,7 @@ def prepare_weighted_training_dataset() -> tuple[Path, dict[str, Any]]:
 
     data_yaml = output / "data.yaml"
     data_yaml.write_text(
-        f"path: {output.as_posix()}\ntrain: train/images\nval: {(DATASET_DIR / 'val' / 'images').as_posix()}\n\nnames:\n  0: case\n",
+        f"path: {output.as_posix()}\ntrain: train/images\nval: {(DATASET_DIR / 'val' / 'images').as_posix()}\ntest: {(DATASET_DIR / 'test' / 'images').as_posix()}\n\nnames:\n  0: case\n",
         encoding="utf-8",
     )
     print(
@@ -179,13 +165,6 @@ def latest_run_dir() -> Path:
     if not candidates:
         raise FileNotFoundError("Aucun best.pt produit par l’entraînement.")
     return candidates[0].parents[1]
-
-
-def read_csv_rows(path: Path) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
 
 
 def metrics_from_validator(metrics: Any) -> dict[str, Any]:
@@ -215,16 +194,19 @@ def metrics_from_validator(metrics: Any) -> dict[str, Any]:
         "fitness": getattr(metrics, "fitness", None),
         "names": names,
         "per_class": per_class,
-        "save_dir": getattr(metrics, "save_dir", None),
     }
 
 
-def collect_file_index(root: Path) -> list[dict[str, Any]]:
-    result = []
-    for path in sorted(root.rglob("*")):
-        if path.is_file():
-            result.append({"path": path.relative_to(root).as_posix(), "bytes": path.stat().st_size})
-    return result
+def split_counts() -> dict[str, dict[str, int]]:
+    """Pages and panels per split: the training pages never inflate the evaluation size."""
+    counts = {}
+    for split in ("train", "val", "test"):
+        labels = sorted((DATASET_DIR / split / "labels").glob("*.txt"))
+        counts[split] = {
+            "pages": len(labels),
+            "panels": sum(len(path.read_text(encoding="utf-8").split("\n")) - 1 for path in labels),
+        }
+    return counts
 
 
 def collect_environment() -> dict[str, Any]:
@@ -245,91 +227,73 @@ def collect_environment() -> dict[str, Any]:
     return info
 
 
-def write_markdown_report(report: dict[str, Any], path: Path) -> None:
-    val = report.get("validation", {})
-    results = val.get("results_dict", {})
+def model_card(report: dict[str, Any]) -> str:
+    evaluated = report["evaluation"]["split"]
+    dataset = report["dataset"]
     lines = [
-        "# YOLO11 segmentation — Panel Poneglyph",
-        "",
-        f"- Repository: `{HF_REPO}`",
-        f"- Run: `{report.get('run_dir')}`",
-        f"- Dataset: `{report.get('dataset', {}).get('pages')} pages / {report.get('dataset', {}).get('cases')} cases`",
-        f"- Model base: `{report.get('training', {}).get('model')}`",
-        f"- Image size: `{report.get('training', {}).get('imgsz')}`",
-        f"- Device: `{report.get('environment', {}).get('gpu', report.get('environment', {}).get('cuda_available'))}`",
-        "",
-        "## Validation metrics",
-        "",
-        "| Metric | Value |",
-        "|---|---:|",
+        "---", "license: agpl-3.0", "library_name: ultralytics", "tags:", "- manga", "- image-segmentation", "---", "",
+        "# Panel detector · Poneglyph", "",
+        f"YOLO segmentation of manga panels, fine-tuned from `{report['training']['model']}`.", "",
+        f"- Training: {dataset['train']['pages']} pages, {dataset['train']['panels']} panels",
+        f"- Checkpoint selection: {dataset['val']['pages']} validation pages, {dataset['val']['panels']} panels",
+        f"- Scores below: **{evaluated}** split, {dataset[evaluated]['pages']} pages, {dataset[evaluated]['panels']} panels",
     ]
-    for key, value in results.items():
-        lines.append(f"| `{key}` | `{value}` |")
-    lines += ["", "## Artefacts", "", "Les poids, `results.csv`, courbes, matrices de confusion, prédictions JSON et fichiers produits par Ultralytics sont conservés dans `runs/`.", "", "```text"]
-    lines.extend(item["path"] for item in report.get("files", []))
-    lines += ["```", "", "Le détail machine-readable complet est dans `metrics_report.json`."]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if evaluated == "val":
+        lines.append("- This split also selected the checkpoint: there is no independent test yet.")
+    lines += ["", "| Metric | Value |", "| --- | ---: |"]
+    lines += [f"| `{key}` | {value:.4f} |" for key, value in report["evaluation"]["results_dict"].items()]
+    lines += ["", "Pages, annotations and predictions are not published.", ""]
+    return "\n".join(lines)
 
 
 def publish(run_dir: Path, data_yaml: Path, args: argparse.Namespace) -> Path:
     from ultralytics import YOLO
-    from huggingface_hub import HfApi, login
 
     best = run_dir / "weights" / "best.pt"
     model = YOLO(str(best))
-    eval_project = OUTPUT_DIR / "runs" / "evaluation"
-    print("\nValidation complète du best.pt…", flush=True)
+    counts = split_counts()
+    split = "test" if counts["test"]["pages"] else "val"
+    print(f"\nÉvaluation de best.pt sur {split}…", flush=True)
     validation = model.val(
-        data=str(data_yaml), imgsz=args.imgsz, split="val", plots=True, save_json=True,
-        project=str(eval_project), name="val", exist_ok=True, device=args.device,
+        data=str(data_yaml), imgsz=args.imgsz, split=split, plots=True, save_json=True,
+        project=str(OUTPUT_DIR / "runs" / "evaluation"), name=split, exist_ok=True, device=args.device,
     )
 
-    onnx_path = None
-    if not args.no_onnx:
-        print("Export ONNX…", flush=True)
-        exported = model.export(format="onnx", imgsz=args.imgsz, simplify=True, opset=12, nms=True)
-        onnx_path = Path(exported)
-
+    # Plots, predictions and validation images show the pages: they stay in OUTPUT_DIR/runs.
     release = OUTPUT_DIR / "hf_release"
     if release.exists():
         shutil.rmtree(release)
-    release.mkdir(parents=True)
-    shutil.copytree(OUTPUT_DIR / "runs", release / "runs")
-    (release / "weights").mkdir()
+    (release / "weights").mkdir(parents=True)
     shutil.copy2(best, release / "weights" / "best.pt")
-    last = run_dir / "weights" / "last.pt"
-    if last.exists(): shutil.copy2(last, release / "weights" / "last.pt")
-    if onnx_path and onnx_path.exists(): shutil.copy2(onnx_path, release / "panel_detector.onnx")
-
-    dataset_images = len(list((DATASET_DIR / "train" / "images").glob("*"))) + len(list((DATASET_DIR / "val" / "images").glob("*")))
-    dataset_cases = sum(len(path.read_text(encoding="utf-8").splitlines()) for path in (DATASET_DIR / "train" / "labels").glob("*.txt")) + sum(len(path.read_text(encoding="utf-8").splitlines()) for path in (DATASET_DIR / "val" / "labels").glob("*.txt"))
-    report = {
+    if not args.no_onnx:
+        print("Export ONNX…", flush=True)
+        shutil.copy2(model.export(format="onnx", imgsz=args.imgsz, simplify=True, opset=12, nms=True), release / "panel_detector.onnx")
+    report = json_safe({
         "kind": "yolo_polygon_panel_training_report",
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "repo": HF_REPO,
-        "dataset": {"path": str(DATASET_DIR), "pages": dataset_images, "cases": dataset_cases, "data_yaml": str(data_yaml)},
-        "run_dir": str(run_dir),
-        "training": {"model": args.model, "epochs": args.epochs, "imgsz": args.imgsz, "batch": args.batch, "workers": args.workers, "patience": args.patience, "device": args.device, "results_csv": read_csv_rows(run_dir / "results.csv")},
-        "validation": metrics_from_validator(validation),
+        "source_revision": source_revision(),
+        "dataset": counts,
+        "training": {key: getattr(args, key) for key in ("model", "epochs", "imgsz", "batch", "workers", "patience")},
+        "evaluation": {"split": split, **metrics_from_validator(validation)},
         "environment": collect_environment(),
-        "files": collect_file_index(OUTPUT_DIR / "runs"),
-    }
+    })
     write_json(release / "metrics_report.json", report)
-    write_markdown_report(report, release / "metrics_report.md")
-    (release / "README.md").write_text((release / "metrics_report.md").read_text(encoding="utf-8"), encoding="utf-8")
+    (release / "README.md").write_text(model_card(report), encoding="utf-8")
 
-    token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_HUB_TOKEN")
-    if env_bool("POLYGON_SKIP_UPLOAD", False):
-        print("Upload Hugging Face désactivé par POLYGON_SKIP_UPLOAD=1.", flush=True)
+    token = os.getenv("HF_TOKEN")
+    if env_bool("POLYGON_SKIP_UPLOAD", True):
+        print("Publication désactivée (POLYGON_SKIP_UPLOAD=1).", flush=True)
     elif not token:
-        raise RuntimeError("HF_TOKEN est requis pour publier le modèle. Utilisez POLYGON_SKIP_UPLOAD=1 pour un run local.")
+        raise RuntimeError("HF_TOKEN est requis pour publier le modèle.")
     else:
-        login(token=token)
+        from huggingface_hub import HfApi
+
         api = HfApi(token=token)
-        api.create_repo(repo_id=HF_REPO, repo_type="model", private=env_bool("HF_PRIVATE", False), exist_ok=True)
-        print(f"Publication de tous les artefacts vers https://huggingface.co/{HF_REPO}…", flush=True)
-        api.upload_folder(folder_path=str(release), repo_id=HF_REPO, repo_type="model", commit_message="Train YOLO11 segmentation panel detector")
-        print("Publication Hugging Face terminée.", flush=True)
+        api.create_repo(repo_id=HF_REPO, repo_type="model", private=env_bool("HF_PRIVATE", True), exist_ok=True)
+        publish_folder(
+            api, release, HF_REPO, "Train YOLO11 segmentation panel detector",
+            extra=("weights/best.pt", "metrics_report.json"),
+        )
     return release
 
 
@@ -351,23 +315,20 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    write_container_data_yaml()
     if not (DATASET_DIR / "train" / "images").exists() or not (DATASET_DIR / "val" / "images").exists():
-        raise RuntimeError(f"Dataset intégré incomplet dans {DATASET_DIR}")
+        raise RuntimeError(f"Dataset absent ou incomplet dans {DATASET_DIR} : montez l’export de l’annotateur")
     data_yaml, hard_shape_stats = prepare_weighted_training_dataset()
     if args.dry_run:
         print(f"Dry run OK: dataset={DATASET_DIR}, weighted_data={data_yaml}, output={OUTPUT_DIR}, repo={HF_REPO}, imgsz={args.imgsz}, device={args.device}")
         return
 
-    from common_training.env import training_job_id, training_provider
-    from common_training.provider import provider_from_env
     hooks = provider_from_env(job_id=training_job_id(), kind="yolo_polygon_panel")
     try:
         hooks.on_start(status="running", hf_repo=HF_REPO, runpod_pod_id=os.getenv("RUNPOD_POD_ID"))
         train_args = ["--data", str(data_yaml), "--runs", str(OUTPUT_DIR / "runs"), "--latest", str(OUTPUT_DIR / "latest_polygon_seg.pt"), "--model", args.model, "--epochs", str(args.epochs), "--imgsz", str(args.imgsz), "--batch", str(args.batch), "--workers", str(args.workers), "--patience", str(args.patience), "--device", str(args.device), "--name", args.name]
         if env_bool("POLYGON_CACHE_RAM", True):
             train_args.append("--cache")
-        run_step("Entraînement YOLO segmentation — profil RTX 5090", "/app/train_polygon.py", *train_args)
+        run_step("Entraînement YOLO segmentation — profil RTX 5090", TRAIN_SCRIPT, *train_args)
         run_dir = latest_run_dir()
         release = publish(run_dir, data_yaml, args)
         summary = {"status": "complete", "training_kind": "yolo_polygon_panel", "provider": training_provider(), "hf_repo": HF_REPO, "run_dir": str(run_dir), "release_dir": str(release), "dataset_dir": str(DATASET_DIR), "weighted_dataset": hard_shape_stats, "output_dir": str(OUTPUT_DIR)}

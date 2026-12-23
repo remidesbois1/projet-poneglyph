@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import queue
 import shutil
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -22,16 +24,20 @@ except ImportError:
     pass
 
 ROOT = Path(__file__).resolve().parents[2]
-OLD_TOOL = ROOT / "docker_scripts" / "train_panel_detector"
+sys.path.insert(0, str(ROOT / "docker_scripts"))
+from common_training.splits import BLIND, SPLITS, load_manifest, tome_split  # noqa: E402
+
 DEFAULT_DATASET = Path(__file__).resolve().parent / "cache" / "dataset.json"
 DEFAULT_ANNOTATIONS = Path(__file__).resolve().parent / "polygon_annotations.json"
-DEFAULT_EXPORT = Path(__file__).resolve().parent / "yolo_polygon_dataset"
+DEFAULT_EXPORT = Path(__file__).resolve().parent / "dataset"
 MODEL_CACHE = Path(__file__).resolve().parent / "models"
-HF_PANEL_MODEL_URL = "https://huggingface.co/Remidesbois/YoloPiece_OneShot_Models/resolve/main/panel_detector.onnx"
-HF_PANEL_MODEL_PATH = MODEL_CACHE / "panel_detector.onnx"
-LATEST_TRAINED_HF_REPO = "Remidesbois/Yolo11-seg-Panel-Poneglyph"
-LATEST_TRAINED_HF_URL = f"https://huggingface.co/{LATEST_TRAINED_HF_REPO}/resolve/main/weights/best.pt"
-LOCAL_TRAINED_MODEL_REPO = ROOT / "scripts" / "Yolo11-seg-Panel-Poneglyph"
+# Published panel detector used by the site, pinned to one commit.
+HF_PANEL_MODEL_URL = (
+    "https://huggingface.co/Remidesbois/poneglyph-readernet/resolve/"
+    "0f3cc90737d90d8c3810b7397c923a2fc7be24e9/panel_detector.onnx"
+)
+HF_PANEL_MODEL_SHA256 = "67a9b0128a49cf8c1c0a7e1907e0e943fdedcaedf0877894b0fb87d9283c597f"
+HF_PANEL_MODEL_PATH = MODEL_CACHE / "readernet_panel_detector.onnx"
 RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
 
 
@@ -128,21 +134,47 @@ def sort_rtl(cases: list[dict[str, Any]]) -> None:
         case["order"] = i
 
 
-def discover_model(explicit: Path | None) -> Path | None:
-    if explicit and explicit.exists():
-        return explicit
-    metrics = OLD_TOOL / "metrics" / "latest_panel_metrics.json"
-    if metrics.exists():
-        try:
-            data = read_json(metrics)
-            for key in ("model_path", "weights", "best_model"):
-                value = data.get(key)
-                if value and Path(value).exists():
-                    return Path(value)
-        except (OSError, json.JSONDecodeError):
-            pass
-    candidates = sorted(OLD_TOOL.glob("runs/**/weights/best.pt"), key=lambda p: p.stat().st_mtime, reverse=True)
-    return candidates[0] if candidates else (OLD_TOOL / "yolo26n.pt" if (OLD_TOOL / "yolo26n.pt").exists() else None)
+def page_split(page: dict[str, Any], saved: dict[str, Any], manifest: dict[str, Any]) -> str:
+    """Keep the split of an annotated page forever; a new page follows its tome."""
+    if saved.get("split") in (*SPLITS, BLIND):
+        return saved["split"]
+    manga, tome = page.get("manga") or {}, page.get("tome") or {}
+    if manga.get("slug") and tome.get("numero") is not None:
+        return tome_split(f"{manga['slug']}:{tome['numero']}", manifest)
+    return tome_split(f"page:{page_id(page)}", manifest)
+
+
+def export_dataset(pages: list[dict[str, Any]], base: Path, out: Path) -> dict[str, int]:
+    """Write the YOLO segmentation dataset; pages of blind tomes are never exported."""
+    counts = dict.fromkeys(SPLITS, 0)
+    for split in SPLITS:
+        for kind in ("images", "labels"):
+            folder = out / split / kind
+            # A page that left a split must not survive from a previous export.
+            for old in folder.glob("page_*"):
+                old.unlink()
+            folder.mkdir(parents=True, exist_ok=True)
+    for page in pages:
+        source = image_path_for(page, base)
+        if not page.get("cases") or page["split"] == BLIND or not source.exists():
+            continue
+        split, name = page["split"], f"page_{page_id(page)}"
+        width, height = number(page.get("width")), number(page.get("height"))
+        if width <= 0 or height <= 0:
+            with Image.open(source) as image:
+                width, height = image.size
+        shutil.copy2(source, out / split / "images" / f"{name}{source.suffix.lower()}")
+        lines = [
+            "0 " + " ".join(f"{x / width:.6f} {y / height:.6f}" for x, y in clamp_polygon(case["polygon"], int(width), int(height)))
+            for case in page["cases"]
+        ]
+        (out / split / "labels" / f"{name}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        counts[split] += 1
+    (out / "data.yaml").write_text(
+        f"path: {out.as_posix()}\ntrain: train/images\nval: val/images\ntest: test/images\nnames:\n  0: case\n",
+        encoding="utf-8",
+    )
+    return counts
 
 
 def discover_latest_trained_model() -> Path | None:
@@ -150,8 +182,6 @@ def discover_latest_trained_model() -> Path | None:
     alias = MODEL_CACHE / "latest_polygon_seg.pt"
     if alias.exists():
         candidates.append(alias)
-    candidates.extend(LOCAL_TRAINED_MODEL_REPO.glob("weights/best.pt"))
-    candidates.extend(LOCAL_TRAINED_MODEL_REPO.glob("runs/**/weights/best.pt"))
     runs = Path(__file__).resolve().parent / "runs"
     candidates.extend(runs.glob("**/weights/best.pt"))
     candidates = sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)
@@ -216,13 +246,12 @@ class App(tk.Tk):
     def _load_saved(self) -> None:
         saved = {}
         if self.output_path.exists():
-            try:
-                saved = {int(number(p.get("page_id"))): p for p in read_json(self.output_path).get("pages", [])}
-            except (OSError, json.JSONDecodeError):
-                pass
+            saved = {int(number(p.get("page_id"))): p for p in read_json(self.output_path).get("pages", [])}
+        manifest = load_manifest()
         for page in self.pages:
             old = saved.get(page_id(page), {})
             raw = old.get("cases", page.get("cases", []))
+            page["split"] = page_split(page, old, manifest)
             page["cases"] = [{"id": c.get("case_id") or c.get("id") or f"case_{i}", "order": i, "polygon": polygon_from_item(c)} for i, c in enumerate(raw, 1)]
 
     def _build_ui(self) -> None:
@@ -234,8 +263,8 @@ class App(tk.Tk):
         ttk.Button(bar, text="−", width=3, command=lambda: self.zoom_by(.8)).pack(side="left")
         ttk.Button(bar, text="Ajuster", command=self.fit).pack(side="left", padx=3)
         ttk.Button(bar, text="+", width=3, command=lambda: self.zoom_by(1.25)).pack(side="left")
-        ttk.Button(bar, text="Analyser page - YOLO26", command=self.detect_current_hf).pack(side="left", padx=8)
-        ttk.Button(bar, text="Analyser page - YOLO11-seg", command=self.detect_current_yolo11).pack(side="left")
+        ttk.Button(bar, text="Analyser page · ReaderNet", command=self.detect_current_hf).pack(side="left", padx=8)
+        ttk.Button(bar, text="Analyser page · dernier modèle local", command=self.detect_current_latest).pack(side="left")
         ttk.Button(bar, text="Exporter YOLO", command=self.export_yolo).pack(side="right")
         ttk.Button(bar, text="Enregistrer", command=self.save).pack(side="right", padx=5)
         self.page_label = tk.StringVar(); ttk.Label(bar, textvariable=self.page_label).pack(side="left", padx=14)
@@ -424,10 +453,7 @@ class App(tk.Tk):
         stamp = time.strftime("%H:%M:%S")
         self.log_text.configure(state="normal"); self.log_text.insert("end", f"[{stamp}] {message}\n"); self.log_text.see("end"); self.log_text.configure(state="disabled")
 
-    def load_model(self, model_path: Path | None = None):
-        if self.model is not None: return self.model
-        model_path = model_path or self.model_path
-        if not model_path: raise RuntimeError("Aucun modèle trouvé. Utilisez --model chemin/vers/best.pt.")
+    def load_model(self, model_path: Path):
         from ultralytics import YOLO
         self.model = YOLO(str(model_path)); return self.model
 
@@ -449,80 +475,31 @@ class App(tk.Tk):
                     if total:
                         percent = int(received * 100 / total)
                         if percent >= last_report + 5: report(f"Téléchargement ONNX : {percent}% ({received / 1024 / 1024:.1f} MiB)"); last_report = percent
+        if hashlib.sha256(partial.read_bytes()).hexdigest() != HF_PANEL_MODEL_SHA256:
+            partial.unlink()
+            raise RuntimeError("Le modèle téléchargé ne correspond pas à l’empreinte attendue.")
         partial.replace(HF_PANEL_MODEL_PATH); report(f"Modèle ONNX prêt ({HF_PANEL_MODEL_PATH.stat().st_size / 1024 / 1024:.1f} MiB)")
         return HF_PANEL_MODEL_PATH
-
-    def ensure_latest_remote_model(self, report) -> Path:
-        target = MODEL_CACHE / "latest_polygon_seg.pt"
-        local_best = LOCAL_TRAINED_MODEL_REPO / "weights" / "best.pt"
-        if local_best.exists() and local_best.stat().st_size > 0:
-            report(f"Dernier modèle YOLO11-seg trouvé dans le dépôt local : {local_best}")
-            return local_best
-        if target.exists() and target.stat().st_size > 0:
-            report(f"Dernier modèle Hugging Face trouvé dans le cache : {target}")
-            return target
-        try:
-            from huggingface_hub import hf_hub_download
-            report(f"Téléchargement authentifié du dernier modèle depuis {LATEST_TRAINED_HF_REPO}…")
-            downloaded = hf_hub_download(repo_id=LATEST_TRAINED_HF_REPO, filename="weights/best.pt")
-            report(f"Dernier modèle téléchargé : {downloaded}")
-            return Path(downloaded)
-        except ImportError:
-            pass
-        import requests
-        MODEL_CACHE.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(".pt.part")
-        report(f"Téléchargement du dernier modèle depuis {LATEST_TRAINED_HF_REPO}…")
-        with requests.get(LATEST_TRAINED_HF_URL, stream=True, timeout=120) as response:
-            response.raise_for_status()
-            total = int(response.headers.get("content-length") or 0); received = 0; last_report = -1
-            with partial.open("wb") as handle:
-                for chunk in response.iter_content(chunk_size=1024 * 1024):
-                    if not chunk: continue
-                    handle.write(chunk); received += len(chunk)
-                    if total:
-                        percent = int(received * 100 / total)
-                        if percent >= last_report + 5: report(f"Téléchargement best.pt : {percent}%"); last_report = percent
-        partial.replace(target); report(f"Dernier modèle téléchargé : {target}")
-        return target
-
-    def detect_all(self, model_source: str = "current") -> None:
-        if self.detection_running:
-            messagebox.showinfo("Analyse en cours", "Une analyse est déjà en cours.")
-            return
-        if not messagebox.askyesno("Pré-annotation", "Remplacer les cases existantes par les prédictions du modèle sur toutes les pages ?"): return
-        self.start_detection(model_source, list(range(len(self.pages))), f"toutes les pages ({model_source})")
 
     def detect_current_hf(self) -> None:
         if self.detection_running:
             messagebox.showinfo("Analyse en cours", "Une analyse est déjà en cours.")
             return
         if not messagebox.askyesno("Pré-annotation", "Remplacer les cases de la page courante par les prédictions ONNX ?"): return
-        self.start_detection("hf", [self.index], "la page courante (YOLO26 / ONNX)")
+        self.start_detection("hf", [self.index], "la page courante (ReaderNet)")
 
-    def detect_current_yolo11(self) -> None:
+    def detect_current_latest(self) -> None:
         if self.detection_running:
             messagebox.showinfo("Analyse en cours", "Une analyse est déjà en cours.")
             return
-        model_path = discover_latest_trained_model()
-        source = "latest" if model_path is not None else "latest_remote"
-        location = str(model_path) if model_path is not None else f"le dépôt Hugging Face {LATEST_TRAINED_HF_REPO}"
-        if not messagebox.askyesno("Pré-annotation", f"Remplacer les cases de la page courante avec YOLO11-seg ?\n\n{location}"):
+        model_path = self.model_path or discover_latest_trained_model()
+        if model_path is None:
+            messagebox.showinfo("Aucun modèle local", "Entraînez d’abord un modèle avec train_polygon.py, ou utilisez le modèle ReaderNet.")
+            return
+        if not messagebox.askyesno("Pré-annotation", f"Remplacer les cases de la page courante avec ce modèle ?\n\n{model_path}"):
             return
         self.latest_detection_path = model_path
-        self.start_detection(source, [self.index], "la page courante (YOLO11-seg)")
-
-    def detect_latest_all(self) -> None:
-        if self.detection_running:
-            messagebox.showinfo("Analyse en cours", "Une analyse est déjà en cours.")
-            return
-        model_path = discover_latest_trained_model()
-        source = "latest" if model_path is not None else "latest_remote"
-        location = str(model_path) if model_path is not None else f"le dépôt Hugging Face {LATEST_TRAINED_HF_REPO}"
-        if not messagebox.askyesno("Dernier modèle", f"Utiliser ce modèle sur toutes les pages ?\n\n{location}"):
-            return
-        self.latest_detection_path = model_path
-        self.start_detection(source, list(range(len(self.pages))), f"toutes les pages (dernier modèle : {location})")
+        self.start_detection("latest", [self.index], "la page courante (dernier modèle local)")
 
     def start_detection(self, model_source: str, page_indices: list[int], description: str) -> None:
         self.detection_running = True; self.progress.configure(maximum=len(page_indices), value=0); self.progress_label.set("Préparation…"); self.log(f"Début de l’analyse de {description}")
@@ -537,19 +514,9 @@ class App(tk.Tk):
                 from ultralytics import YOLO
                 report("Chargement du modèle ONNX dans le moteur YOLO…")
                 model = YOLO(str(model_path))
-            elif model_source == "latest":
-                model_path = getattr(self, "latest_detection_path", None) or discover_latest_trained_model()
-                if model_path is None:
-                    raise RuntimeError("Aucun dernier modèle entraîné disponible.")
-                report(f"Chargement du dernier modèle entraîné : {model_path}")
-                model = self.load_model(model_path)
-            elif model_source == "latest_remote":
-                model_path = self.ensure_latest_remote_model(report)
-                report(f"Chargement du modèle publié : {model_path}")
-                model = self.load_model(model_path)
             else:
-                report(f"Chargement du modèle : {self.model_path.name if self.model_path else 'inconnu'}")
-                model = self.load_model()
+                report(f"Chargement du modèle local : {self.latest_detection_path}")
+                model = self.load_model(self.latest_detection_path)
             total = len(page_indices)
             report(f"Modèle chargé. {total} page(s) à analyser.")
             self.tasks.put(("progress", (0, total)))
@@ -603,7 +570,7 @@ class App(tk.Tk):
     def save(self, silent: bool = False) -> None:
         for page in self.pages:
             for i, c in enumerate(page.get("cases", []), 1): c["order"] = i
-        write_json(self.output_path, {"kind": "polygon_case_annotations", "dataset_file": str(self.dataset_path), "saved_at": datetime.now(timezone.utc).isoformat(), "pages": [{"page_id": page_id(p), "image_file": p.get("image_file"), "width": p.get("width"), "height": p.get("height"), "cases": [{"case_id": c["id"], "order": c["order"], "polygon": [[round(p[0], 2), round(p[1], 2)] for p in c["polygon"]]} for c in p.get("cases", [])]} for p in self.pages]}); self.dirty = False
+        write_json(self.output_path, {"kind": "polygon_case_annotations", "dataset_file": str(self.dataset_path), "saved_at": datetime.now(timezone.utc).isoformat(), "pages": [{"page_id": page_id(p), "split": p["split"], "image_file": p.get("image_file"), "width": p.get("width"), "height": p.get("height"), "cases": [{"case_id": c["id"], "order": c["order"], "polygon": [[round(p[0], 2), round(p[1], 2)] for p in c["polygon"]]} for c in p.get("cases", [])]} for p in self.pages]}); self.dirty = False
         if not silent: self.status.set(f"Annotations enregistrées : {self.output_path}")
 
     def export_yolo(self) -> None:
@@ -612,14 +579,9 @@ class App(tk.Tk):
         if not selected_dir:
             return
         out = Path(selected_dir)
-        for split in ("train", "val"): (out / split / "images").mkdir(parents=True, exist_ok=True); (out / split / "labels").mkdir(parents=True, exist_ok=True)
-        usable = [p for p in self.pages if p.get("cases") and image_path_for(p, self.base).exists()]; cut = max(1, int(round(len(usable) * .8))) if usable else 0
-        for i, page in enumerate(usable):
-            split = "train" if i < cut else "val"; src = image_path_for(page, self.base); name = f"page_{page_id(page)}{src.suffix.lower()}"; shutil.copy2(src, out / split / "images" / name); w, h = number(page.get("width")), number(page.get("height")); lines = []
-            for c in page["cases"]:
-                p = clamp_polygon(c["polygon"], int(w), int(h)); lines.append("0 " + " ".join(f"{x / w:.6f} {y / h:.6f}" for x, y in p))
-            (out / split / "labels" / f"page_{page_id(page)}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        (out / "data.yaml").write_text(f"path: {out.as_posix()}\ntrain: train/images\nval: val/images\nnames:\n  0: case\n", encoding="utf-8"); messagebox.showinfo("Export terminé", f"Dataset YOLO polygonal créé dans :\n{out}")
+        counts = export_dataset(self.pages, self.base, out)
+        summary = ", ".join(f"{name} : {count} pages" for name, count in counts.items())
+        messagebox.showinfo("Export terminé", f"Dataset YOLO polygonal créé dans :\n{out}\n\n{summary}")
     def close(self) -> None:
         if self.dirty and messagebox.askyesno("Quitter", "Enregistrer les modifications ?"): self.save(True)
         self.destroy()
@@ -629,7 +591,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Annotateur Tkinter de cases manga en quadrilatères pour YOLO segmentation.")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="dataset.json contenant pages et image_file")
     parser.add_argument("--output", type=Path, default=DEFAULT_ANNOTATIONS)
-    parser.add_argument("--model", type=Path, default=None, help="best.pt du détecteur de cases actuel")
+    parser.add_argument("--model", type=Path, default=None, help="best.pt local à utiliser pour la pré-annotation")
     parser.add_argument("--conf", type=float, default=.25)
     parser.add_argument("--sync", action="store_true", help="Synchronise Supabase/R2 avant d’ouvrir l’interface")
     parser.add_argument("--limit", type=int, default=None, help="Limite de pages lors de la synchronisation")
@@ -639,7 +601,7 @@ def main() -> None:
         from sync_r2 import sync_dataset
         print("Synchronisation Supabase/R2…", flush=True)
         args.dataset = sync_dataset(args.dataset.parent, limit=args.limit, force=args.force_sync)
-    model = discover_model(args.model); app = App(args.dataset, args.output, model, args.conf); app.mainloop()
+    App(args.dataset, args.output, args.model, args.conf).mainloop()
 
 
 if __name__ == "__main__": main()

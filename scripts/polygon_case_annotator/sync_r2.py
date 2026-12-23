@@ -2,29 +2,19 @@
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
-import requests
 from dotenv import load_dotenv
 from PIL import Image
+from supabase import Client, create_client
 
-try:
-    from supabase import Client, create_client
-except ImportError:  # dependency is only needed when syncing
-    Client = Any  # type: ignore[misc, assignment]
-    create_client = None  # type: ignore[assignment]
-
-try:
-    import boto3
-except ImportError:  # dependency is only needed for r2:// references
-    boto3 = None  # type: ignore[assignment]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docker_scripts"))
+from common_training.page_images import iter_pages  # noqa: E402
 
 
 def _settings(project_root: Path) -> tuple[str, str]:
@@ -36,17 +26,6 @@ def _settings(project_root: Path) -> tuple[str, str]:
     if not url or not key:
         raise RuntimeError("SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY/SUPABASE_KEY sont requis.")
     return url, key
-
-
-def _r2_client(project_root: Path):
-    if boto3 is None:
-        raise RuntimeError("Dépendance manquante : installez boto3 avec requirements.txt.")
-    endpoint = os.getenv("R2_ENDPOINT")
-    access_key = os.getenv("R2_ACCESS_KEY_ID")
-    secret_key = os.getenv("R2_SECRET_ACCESS_KEY")
-    if not endpoint or not access_key or not secret_key:
-        raise RuntimeError("Pour les références r2://, R2_ENDPOINT, R2_ACCESS_KEY_ID et R2_SECRET_ACCESS_KEY sont requis dans backend/.env.")
-    return boto3.client("s3", endpoint_url=endpoint, aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name="auto")
 
 
 def _obj(value: Any) -> dict[str, Any]:
@@ -91,53 +70,26 @@ def _fetch_pages(client: Client, status: str | None, page_size: int, limit: int 
     return pages
 
 
-def _download(page: dict[str, Any], image_dir: Path, force: bool, s3_client: Any = None) -> tuple[int, str, int, int]:
-    pid = int(page["id"]); target = image_dir / f"page_{pid}.jpg"
-    if not target.exists() or force:
-        reference = str(page["url_image"])
-        if reference.startswith("r2://"):
-            parsed = urlparse(reference)
-            if not parsed.netloc or not parsed.path or s3_client is None:
-                raise RuntimeError(f"Référence R2 invalide : {reference}")
-            payload = s3_client.get_object(Bucket=parsed.netloc, Key=parsed.path.lstrip("/"))["Body"].read()
-        else:
-            response = requests.get(reference, timeout=60)
-            response.raise_for_status()
-            payload = response.content
-        with Image.open(io.BytesIO(payload)) as image:
-            rgb = image.convert("RGB"); width, height = rgb.size; rgb.save(target, "JPEG", quality=95)
-    else:
-        with Image.open(target) as image:
-            width, height = image.size
-    return pid, target.relative_to(image_dir.parent).as_posix(), width, height
-
-
 def sync_dataset(output_dir: Path, status: str | None = None, limit: int | None = None, workers: int = 12, force: bool = False) -> Path:
-    output_dir.mkdir(parents=True, exist_ok=True); image_dir = output_dir / "images"; image_dir.mkdir(exist_ok=True)
-    root = Path(__file__).resolve().parents[2]; url, key = _settings(root)
-    if create_client is None:
-        raise RuntimeError("Dépendance manquante : installez scripts/polygon_case_annotator/requirements.txt.")
-    pages = _fetch_pages(create_client(url, key), status, 500, limit)
-    r2_client = _r2_client(root) if any(str(page.get("url_image", "")).startswith("r2://") for page in pages) else None
-    records: dict[int, dict[str, Any]] = {}
-    errors: list[str] = []
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = {pool.submit(_download, page, image_dir, force, r2_client): page for page in pages}
-        for future in as_completed(futures):
-            page = futures[future]
-            try:
-                pid, filename, width, height = future.result()
-            except Exception as exc:
-                errors.append(f"page {page.get('id')}: {exc}")
-                continue
-            chapter = _obj(page.get("chapitres")); tome = _obj(chapter.get("tomes")); manga = _obj(tome.get("mangas"))
-            records[pid] = {"page_id": pid, "image_file": filename, "url_image": page["url_image"], "width": width, "height": height, "numero_page": page.get("numero_page"), "chapitre": chapter, "tome": tome, "manga": manga, "bubbles": page["bulles"]}
-    manifest = {"version": 1, "kind": "panel_annotation_dataset", "created_at": datetime.now(timezone.utc).isoformat(), "source": "supabase_r2", "status_filter": status, "page_count": len(records), "bubble_count": sum(len(p["bubbles"]) for p in records.values()), "pages": sorted(records.values(), key=lambda p: p["page_id"])}
-    path = output_dir / "dataset.json"; path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if errors:
-        (output_dir / "download_errors.txt").write_text("\n".join(errors) + "\n", encoding="utf-8")
-    if not records:
-        raise RuntimeError(f"Aucune image n’a pu être téléchargée. Voir {output_dir / 'download_errors.txt'}.")
+    image_dir = output_dir / "images"
+    image_dir.mkdir(parents=True, exist_ok=True)
+    client = create_client(*_settings(Path(__file__).resolve().parents[2]))
+    pages = {int(page["id"]): page for page in _fetch_pages(client, status, 500, limit)}
+    if not pages:
+        raise RuntimeError("Aucune page avec des bulles dans la base.")
+    missing = {pid: page for pid, page in pages.items() if force or not (image_dir / f"page_{pid}.jpg").exists()}
+    # A failed page stops the sync; the pages already saved are reused by the next run.
+    for pid, image in iter_pages(missing, 64, workers):
+        image.save(image_dir / f"page_{pid}.jpg", "JPEG", quality=95)
+    records = []
+    for pid, page in sorted(pages.items()):
+        with Image.open(image_dir / f"page_{pid}.jpg") as image:
+            width, height = image.size
+        chapter = _obj(page.get("chapitres")); tome = _obj(chapter.get("tomes")); manga = _obj(tome.get("mangas"))
+        records.append({"page_id": pid, "image_file": f"images/page_{pid}.jpg", "url_image": page["url_image"], "width": width, "height": height, "numero_page": page.get("numero_page"), "chapitre": chapter, "tome": tome, "manga": manga, "bubbles": page["bulles"]})
+    manifest = {"version": 1, "kind": "panel_annotation_dataset", "created_at": datetime.now(timezone.utc).isoformat(), "source": "supabase_r2", "status_filter": status, "page_count": len(records), "bubble_count": sum(len(p["bubbles"]) for p in records), "pages": records}
+    path = output_dir / "dataset.json"
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
 
 

@@ -1,13 +1,7 @@
 @echo off
-chcp 65001 >nul
-set DOCKER_USER=remidesbois
-set IMAGE_NAME=yolo11-seg-panel-poneglyph
-set TAG=latest
-
-docker build -f "%~dp0Dockerfile" -t %DOCKER_USER%/%IMAGE_NAME%:%TAG% "%~dp0..\.."
-if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
-
-docker push %DOCKER_USER%/%IMAGE_NAME%:%TAG%
-if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
-
-echo Image pushed: %DOCKER_USER%/%IMAGE_NAME%:%TAG%
+setlocal
+rem Build and push the polygon panel training image. Mount the dataset at run time.
+rem docker_guard refuses pages, datasets, weights and .env files before and after the build.
+if "%IMAGE%"=="" set IMAGE=remidesbois/yolo11-seg-panel-poneglyph:latest
+python "%~dp0..\common_training\docker_guard.py" --dockerfile "%~dp0Dockerfile" --context "%~dp0..\.." --tag "%IMAGE%" --push
+exit /b %ERRORLEVEL%

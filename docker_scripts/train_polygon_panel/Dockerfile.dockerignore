@@ -1,11 +1,8 @@
-*
-!docker_scripts
-!docker_scripts/common_training
-!docker_scripts/common_training/**
-!docker_scripts/train_polygon_panel
-!docker_scripts/train_polygon_panel/**
-!scripts
-!scripts/polygon_case_annotator
+# Allow-list: pages, crops, runs, weights and .env files never reach the build context.
+**
+!docker_scripts/common_training/*.py
+!docker_scripts/common_training/*.json
+!docker_scripts/train_polygon_panel/run_pipeline.py
+!docker_scripts/train_polygon_panel/requirements.txt
+!docker_scripts/train_polygon_panel/constraints.txt
 !scripts/polygon_case_annotator/train_polygon.py
-!scripts/polygon_case_annotator/dataset
-!scripts/polygon_case_annotator/dataset/**

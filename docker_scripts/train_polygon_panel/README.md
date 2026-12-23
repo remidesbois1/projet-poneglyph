@@ -1,67 +1,42 @@
-# YOLO11 segmentation — Panel Poneglyph — RTX 5090 / RunPod
+# Détecteur de cases (YOLO11-seg)
 
-Cette image entraîne le détecteur de cases polygonales à partir du dataset
-exporté par `scripts/polygon_case_annotator`. Le dataset est copié dans
-l’image Docker au build, donc le pod RunPod n’a pas besoin de Supabase/R2 pour
-l’entraînement.
+Entraîne le détecteur de cases à partir des annotations polygonales de
+`scripts/polygon_case_annotator`. Le modèle utilisé par le site est
+`panel_detector.onnx` dans
+[`Remidesbois/poneglyph-readernet`](https://huggingface.co/Remidesbois/poneglyph-readernet).
 
-## Construire et pousser l’image
+Les pages ne sont jamais copiées dans l'image Docker : le dataset est monté au
+lancement. `build_and_push.bat` refuse de construire ou de pousser une image qui
+contiendrait des pages, des poids ou un fichier `.env`.
 
-Depuis Windows, après avoir exporté le dataset polygonal :
-
-```powershell
-docker_scripts\train_polygon_panel\build_and_push.bat
-```
-
-L’image produite est :
-
-```text
-docker.io/remidesbois/yolo11-seg-panel-poneglyph:latest
-```
-
-## RunPod
-
-Créer un pod avec cette image et une RTX 5090. Variables recommandées :
-
-```text
-HF_TOKEN=...
-HF_REPO=Remidesbois/Yolo11-seg-Panel-Poneglyph
-TRAINING_PROVIDER=runpod
-RUNPOD_API_KEY=...
-RUNPOD_POD_ID=...
-RUNPOD_TERMINATE_ON_EXIT=1
-POLYGON_EPOCHS=100
-POLYGON_IMGSZ=1504
-POLYGON_BATCH=-1
-POLYGON_WORKERS=12
-POLYGON_DEVICE=0
-POLYGON_CACHE_RAM=1
-```
-
-`HF_TOKEN` est utilisé uniquement comme variable d’environnement RunPod et
-n’est jamais inclus dans l’image. Le pipeline publie automatiquement le
-contenu de `hf_release/` dans
-[`Remidesbois/Yolo11-seg-Panel-Poneglyph`](https://huggingface.co/Remidesbois/Yolo11-seg-Panel-Poneglyph).
-
-## Contenu publié
-
-Le dépôt contient :
-
-- `weights/best.pt` et `weights/last.pt` ;
-- `panel_detector.onnx` ;
-- le dossier complet `runs/` produit par Ultralytics : `results.csv`, courbes,
-  matrices de confusion, images de validation, prédictions JSON, paramètres,
-  poids et artefacts d’évaluation ;
-- `metrics_report.json` avec métriques train/validation, métriques par classe,
-  vitesse, environnement CUDA/GPU et inventaire des fichiers ;
-- `metrics_report.md` et `README.md` lisibles directement sur Hugging Face ;
-- `pipeline_summary.json` dans le dossier de sortie RunPod.
-
-## Test sans entraînement ni publication
+## Entraîner en local
 
 ```powershell
-docker run --rm remidesbois/yolo11-seg-panel-poneglyph:latest python -u run_pipeline.py --dry-run
+# 1. Exporter le dataset depuis l'annotateur (bouton « Exporter YOLO »)
+python scripts/polygon_case_annotator/annotator.py
+# 2. Construire l'image, vérifier, puis entraîner
+$env:IMAGE = "yolo11-seg-panel-poneglyph:local"
+python docker_scripts/common_training/docker_guard.py --dockerfile docker_scripts/train_polygon_panel/Dockerfile --context . --tag $env:IMAGE
+docker_scripts\train_polygon_panel\run_pipeline.bat --dry-run
+docker_scripts\train_polygon_panel\run_pipeline.bat
 ```
 
-Pour faire un entraînement local sans publication, ajouter
-`POLYGON_SKIP_UPLOAD=1`.
+Sur RunPod, copier le dataset exporté sur un volume **privé** monté dans
+`/workspace/dataset`, et définir `TRAINING_PROVIDER=runpod`, `RUNPOD_API_KEY`,
+`RUNPOD_POD_ID` et `RUNPOD_TERMINATE_ON_EXIT=1` pour arrêter le pod à la fin.
+
+Variables : `POLYGON_EPOCHS=100`, `POLYGON_IMGSZ=1504`, `POLYGON_BATCH=-1`,
+`POLYGON_WORKERS=12`, `POLYGON_DEVICE=0`, `POLYGON_CACHE_RAM=1`.
+
+## Évaluation
+
+L'export répartit des tomes entiers entre `train`, `val` et `test`. `val` choisit le
+checkpoint ; les scores publiés viennent de `test`. Sans page de test, ils viennent
+de `val` et la fiche le dit. Les nombres de pages sont donnés par split.
+
+## Publication
+
+Désactivée par défaut. `POLYGON_SKIP_UPLOAD=0`, `HF_TOKEN` et `HF_REPO` publient
+seulement `weights/best.pt`, `panel_detector.onnx`, `metrics_report.json` et la fiche,
+dans un dépôt privé sauf si `HF_PRIVATE=0`. Les courbes, images de validation et
+prédictions d'Ultralytics montrent les pages : elles restent dans `outputs/runs/`.

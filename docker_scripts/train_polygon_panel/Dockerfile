@@ -9,9 +9,10 @@ ENV PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cu128
 ENV PYTHONUNBUFFERED=1
 ENV HF_HOME=/workspace/hf-cache
 ENV YOLO_CONFIG_DIR=/workspace/Ultralytics
-ENV POLYGON_DATASET_DIR=/app/dataset
+# Mounted at run time: the pages never enter the image.
+ENV POLYGON_DATASET_DIR=/workspace/dataset
 ENV POLYGON_OUTPUT_DIR=/workspace/outputs_polygon_panel
-ENV HF_REPO=Remidesbois/Yolo11-seg-Panel-Poneglyph
+ENV POLYGON_SKIP_UPLOAD=1
 ENV TRAINING_PROVIDER=runpod
 ENV PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 ENV POLYGON_BATCH=-1
@@ -30,11 +31,12 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
-COPY docker_scripts/train_polygon_panel/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY docker_scripts/train_polygon_panel/requirements.txt docker_scripts/train_polygon_panel/constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 COPY scripts/polygon_case_annotator/train_polygon.py ./train_polygon.py
-COPY scripts/polygon_case_annotator/dataset ./dataset
+ARG PONEGLYPH_GIT_SHA=unknown
+ENV PONEGLYPH_GIT_SHA=${PONEGLYPH_GIT_SHA}
 COPY docker_scripts/common_training ./common_training
 COPY docker_scripts/train_polygon_panel/run_pipeline.py ./run_pipeline.py
 
