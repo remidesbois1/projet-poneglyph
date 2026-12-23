@@ -1,8 +1,10 @@
 import type { NextConfig } from "next";
 import path from "node:path";
+import { buildSecurityHeaders } from "./src/lib/securityHeaders.mjs";
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
   turbopack: {
     root: path.resolve(process.cwd(), '..'),
   },
@@ -44,16 +46,11 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/(.*)',
-        headers: [
-          {
-            key: 'Cross-Origin-Opener-Policy',
-            value: 'same-origin',
-          },
-          {
-            key: 'Cross-Origin-Embedder-Policy',
-            value: 'require-corp',
-          },
-        ],
+        headers: buildSecurityHeaders({
+          backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+          isDevelopment: process.env.NODE_ENV === 'development',
+        }),
       },
     ];
   },
