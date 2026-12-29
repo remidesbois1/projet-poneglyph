@@ -16,7 +16,7 @@ async function main() {
   const protocol = {split, threshold, crop_mode: cropMode, page_limit: Number.isFinite(limit) ? limit : null,
     dataset_plan_sha256: sha(fs.readFileSync(path.join(dataset, 'plan.json'))),
     worker_sha256: sha(fs.readFileSync(path.join(ROOT, 'frontend/src/workers/ocr.worker.js'))),
-    detection_worker_sha256: sha(fs.readFileSync(path.join(ROOT, 'frontend/src/workers/detection.worker.js'))),
+    detection_worker_sha256: sha(fs.readFileSync(path.join(ROOT, 'frontend/src/lib/readerNet.js'))),
     runtime_sha256: sha(fs.readFileSync(path.join(__dirname, 'worker_runtime.cjs'))), script_sha256: sha(fs.readFileSync(__filename)),
     artifacts: Object.fromEntries(['browser_manifest.json', 'ppocrv6_bubble_line_rec_webgpu.onnx', 'bubble_line_detector_yolo26n.onnx', 'bubble_detector.onnx', 'panel_detector.onnx', 'ordering.onnx'].map(n => [n, sha(fs.readFileSync(path.join(models, n)))])),
     note: 'Previously inspected historical holdout. Native Skia/ORT CPU execution; browser tested separately. Unmatched predictions reported but not scored as false positives because annotation completeness is unproven.'};

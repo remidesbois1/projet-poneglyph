@@ -20,12 +20,12 @@ async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(models, 'browser_manifest.json')));
   const utils = fs.readFileSync(path.join(ROOT, 'frontend/src/lib/ocr-utils.js'), 'utf8').replace(/^export /gm, '');
   const modelFile = detectorMode ? 'bubble_detector.onnx' : 'ppocrv6_bubble_line_rec_webgpu.onnx';
-  const workerPath = path.join(ROOT, 'frontend/src/workers', detectorMode ? 'detection.worker.js' : 'ocr.worker.js');
+  const workerPath = path.join(ROOT, 'frontend/src', detectorMode ? 'lib/readerNet.js' : 'workers/ocr.worker.js');
   const worker = fs.readFileSync(workerPath, 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/const BUBBLE_SCORE_THRESHOLD =/g, 'let BUBBLE_SCORE_THRESHOLD =');
   const initialize = detectorMode
-    ? `BUBBLE_SCORE_THRESHOLD=${threshold}; bubbleSession=await ort.InferenceSession.create('/models/${modelFile}',{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});`
+    ? `BUBBLE_SCORE_THRESHOLD=${threshold}; const bubbleSession=await ort.InferenceSession.create('/models/${modelFile}',{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});`
     : `ppocrManifest=${JSON.stringify(manifest)}; ppocrRecSession=await ort.InferenceSession.create('/models/${modelFile}',{executionProviders:[${JSON.stringify(provider)}],logSeverityLevel:3});`;
-  const infer = detectorMode ? `const size=getImageInputSize(bubbleSession,800,800);const p=preprocessBubble(bitmap,size.height,size.width);
+  const infer = detectorMode ? `const size=getImageInputSize(bubbleSession,800,800);const p=preprocessBubble({ort},bitmap,size.height,size.width);
         const result=await bubbleSession.run({[bubbleSession.inputNames[0]]:p.inputTensor});
         window.checkState.rows.push({id:entry.id,boxes:simplifyPostProcess(result[bubbleSession.outputNames[0]].data,p.scale,p.padX,p.padY)});`
     : `const tensor=preprocessPpocrCanvas(bitmap);

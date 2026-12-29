@@ -14,7 +14,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(CACHE, 'models/browser_man
 const sessionOptions = { executionProviders: ['cpu'], graphOptimizationLevel: 'all', intraOpNumThreads: 4, interOpNumThreads: 1, logSeverityLevel: 3 };
 
 function contextFor(filename, appended) {
-  let source = fs.readFileSync(path.join(ROOT, filename), 'utf8').replace(/^import .*;\r?\n/gm, '');
+  let source = fs.readFileSync(path.join(ROOT, filename), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
   source = source.replace(/const (PPOCR_LINE_CONF|PPOCR_LINE_PAD|PPOCR_LINE_GAP|BUBBLE_SCORE_THRESHOLD) =/g, 'let $1 =');
   const context = vm.createContext({
     ort: { Tensor: ort.Tensor, InferenceSession: ort.InferenceSession, env: { wasm: {}, webgpu: {} } },
@@ -83,31 +83,36 @@ audit = {
 `;
 
 const detectionAppend = `
+let models;
 audit = {
  async init() {
-    bubbleSession=await ort.InferenceSession.create(_models+'/bubble_detector.onnx',_options);
-    panelSession=await ort.InferenceSession.create(_models+'/panel_detector.onnx',_options);
-    orderingSession=await ort.InferenceSession.create(_models+'/ordering.onnx',_options);
-    return {bubble:bubbleSession.inputMetadata,panel:panelSession.inputMetadata};
+    models={
+        ort,
+        bubbleSession:await ort.InferenceSession.create(_models+'/bubble_detector.onnx',_options),
+        panelSession:await ort.InferenceSession.create(_models+'/panel_detector.onnx',_options),
+        orderingSession:await ort.InferenceSession.create(_models+'/ordering.onnx',_options),
+    };
+    return {bubble:models.bubbleSession.inputMetadata,panel:models.panelSession.inputMetadata};
  },
  async run(image,conf=.45) {
     const start=performance.now(); BUBBLE_SCORE_THRESHOLD=conf;
+    const {bubbleSession}=models;
     const {height,width}=getImageInputSize(bubbleSession,800,800);
-    const p=preprocessBubble(image,height,width);
+    const p=preprocessBubble(models,image,height,width);
     const r=await bubbleSession.run({[bubbleSession.inputNames[0]]:p.inputTensor});
     const raw=r[bubbleSession.outputNames[0]].data;
     const boxes=simplifyPostProcess(raw,p.scale,p.padX,p.padY);
     BUBBLE_SCORE_THRESHOLD=.25; const permissive=simplifyPostProcess(raw,p.scale,p.padX,p.padY); BUBBLE_SCORE_THRESHOLD=conf;
-    const panels=await detectPanels(image);
-    const orderedPanels=await rankPanels(panels,image);
+    const panels=await detectPanels(models,image);
+    const orderedPanels=await rankPanels(models,panels,image);
     let ordered=boxes;
-    if(boxes.length>1&&orderedPanels.length) ordered=(await sortBubblesWithReadingOrderDetails(boxes,orderedPanels,assignBubblesToPanelsDetailed(boxes,orderedPanels,image),image)).boxes;
+    if(boxes.length>1&&orderedPanels.length) ordered=(await sortBubblesWithReadingOrderDetails(models,boxes,orderedPanels,assignBubblesToPanelsDetailed(boxes,orderedPanels,image),image)).boxes;
     else if(boxes.length>1) ordered=mangaOrderSort(boxes);
     return {boxes,permissive,ordered,panels:orderedPanels,ms:performance.now()-start};
  },
  async orderGt(image, boxes, panels) {
     if(!panels.length) return mangaOrderSort(boxes);
-    return (await sortBubblesWithReadingOrderDetails(boxes,panels,assignBubblesToPanelsDetailed(boxes,panels,image),image)).boxes;
+    return (await sortBubblesWithReadingOrderDetails(models,boxes,panels,assignBubblesToPanelsDetailed(boxes,panels,image),image)).boxes;
  }
 };
 `;
@@ -130,4 +135,4 @@ function hashOrder(id){return require('node:crypto').createHash('sha256').update
 function selectExamples(dataset,split,limit){return dataset.examples.filter(e=>e.split===split&&!e.invalid_bbox).sort((a,b)=>hashOrder(a.id).localeCompare(hashOrder(b.id))).slice(0,limit||Infinity);}
 function iou(a,b){const inter=Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));return inter/Math.max(a.w*a.h+b.w*b.h-inter,1e-9);}
 function matchBoxes(gt,pred){const edges=[];gt.forEach((g,i)=>pred.forEach((p,j)=>{const v=iou(g,p);if(v>=.5)edges.push({i,j,iou:v});}));edges.sort((a,b)=>b.iou-a.iou);const usedGt=new Set(),usedPred=new Set();return edges.filter(e=>{if(usedGt.has(e.i)||usedPred.has(e.j))return false;usedGt.add(e.i);usedPred.add(e.j);return true;});}
-module.exports={ROOT,CACHE,manifest,ort,createCanvas,loadImage,trainingNormalize,ocrAppend,ocr:()=>contextFor('frontend/src/workers/ocr.worker.js',ocrAppend),detection:()=>contextFor('frontend/src/workers/detection.worker.js',detectionAppend),distance,normalize,contentNormalize,score,selectExamples,hashOrder,iou,matchBoxes};
+module.exports={ROOT,CACHE,manifest,ort,createCanvas,loadImage,trainingNormalize,ocrAppend,ocr:()=>contextFor('frontend/src/workers/ocr.worker.js',ocrAppend),detection:()=>contextFor('frontend/src/lib/readerNet.js',detectionAppend),distance,normalize,contentNormalize,score,selectExamples,hashOrder,iou,matchBoxes};

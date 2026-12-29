@@ -1,4 +1,4 @@
-// Runs the ordering functions of the browser worker on fixed synthetic layouts and
+// Runs the ordering functions shared by the browser worker and the MCP server on fixed synthetic layouts and
 // compares them with fixtures/feature_parity.json, which test_reading_order.py also reads.
 // `--write` refreshes the fixture after a deliberate feature change.
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const fixtureUrl = new URL('./fixtures/feature_parity.json', import.meta.url);
-const workerUrl = new URL('../../frontend/src/workers/detection.worker.js', import.meta.url);
+const workerUrl = new URL('../../frontend/src/lib/readerNet.js', import.meta.url);
 
 const worker = fs.readFileSync(workerUrl, 'utf8');
 function functionSource(name) {

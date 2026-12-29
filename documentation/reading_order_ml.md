@@ -4,7 +4,7 @@ Le navigateur calcule l'ordre de lecture avec
 [`Remidesbois/poneglyph-readernet`](https://huggingface.co/Remidesbois/poneglyph-readernet),
 en service depuis le 27 août 2026. La révision exacte et les empreintes des fichiers sont dans
 `packages/shared/src/model-registry.json`. Le code est dans
-`frontend/src/workers/detection.worker.js`.
+`frontend/src/lib/readerNet.js`, exécuté par le worker du site et par le serveur MCP.
 
 ## Modèles
 

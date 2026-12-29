@@ -28,7 +28,7 @@ python docker_scripts/train_reading_order/train_rankers.py --evaluate ordering.o
 python docker_scripts/package_readernet_models/build_package.py
 ```
 
-`features.py` reproduit les mesures géométriques de `detection.worker.js`. Le test
-`feature_parity.mjs` exécute le worker et échoue si les deux codes diffèrent. Après un
-changement voulu du worker : modifier `features.py`, lancer `node feature_parity.mjs --write`,
+`features.py` reproduit les mesures géométriques de `frontend/src/lib/readerNet.js`. Le test
+`feature_parity.mjs` exécute ce module et échoue si les deux codes diffèrent. Après un
+changement voulu du module : modifier `features.py`, lancer `node feature_parity.mjs --write`,
 puis réentraîner.

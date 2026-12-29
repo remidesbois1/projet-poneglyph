@@ -73,7 +73,7 @@ result.review.confidence_diagnostic={protocol:'Descriptive only, uncalibrated me
 result.review.order_examples=pages.filter(p=>p.split==='test'&&p.gt_box_order&&!p.gt_box_order.exact).slice(0,5).map(p=>({id:p.id,ground_truth:p.gt.slice().sort((a,b)=>a.order-b.order).map(b=>b.id),with_gt_boxes:p.gt_order_ids,score:p.gt_box_order}));
 result.provenance.git_head=cp.execFileSync('git',['rev-parse','HEAD'],{cwd:R.ROOT,encoding:'utf8'}).trim();
 result.provenance.node=process.version;
-result.provenance.source_sha256=Object.fromEntries(['frontend/src/workers/ocr.worker.js','frontend/src/workers/detection.worker.js','frontend/src/lib/ocr-utils.js','frontend/src/lib/utils.js','packages/shared/src/model-registry.json'].map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(R.ROOT,file))).digest('hex')]));
+result.provenance.source_sha256=Object.fromEntries(['frontend/src/workers/ocr.worker.js','frontend/src/lib/readerNet.js','frontend/src/lib/ocr-utils.js','frontend/src/lib/utils.js','packages/shared/src/model-registry.json'].map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(R.ROOT,file))).digest('hex')]));
 result.provenance.result_sha256=Object.fromEntries(['ablation_val_300.jsonl','select_val_300.jsonl','confirm_test_all.jsonl','pages.jsonl','page_ocr_test.jsonl','browser_test_100.json','browser_parity.json','router.json'].map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,file))).digest('hex')]));
 // Texts of the corpus stay in results/ (ignored by git): the versioned summary keeps ids and scores.
 fs.writeFileSync(path.join(dir,'summary.private.json'),JSON.stringify(result,null,2)+'\n');

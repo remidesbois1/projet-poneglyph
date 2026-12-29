@@ -1,8 +1,8 @@
 """Pair features of the two ReaderNet ordering heads.
 
-This is the reference for `frontend/src/workers/detection.worker.js`
+This is the reference for `frontend/src/lib/readerNet.js`
 (`panelPairFeatures`, `bubblePairFeatures`, `chooseAssignmentDetailed`): any
-change here must be mirrored there. `feature_parity.mjs` runs the worker functions and
+change here must be mirrored there. `feature_parity.mjs` runs the module functions and
 pins their output in `fixtures/feature_parity.json`. Coordinates are page-normalized.
 """
 

@@ -67,28 +67,33 @@ function createDetectionRuntime(models, { threads = 4 } = {}) {
     _models: models.replaceAll('\\', '/'),
     _options: { executionProviders: ['cpu'], intraOpNumThreads: threads, interOpNumThreads: 1, logSeverityLevel: 3 },
   });
-  const source = fs.readFileSync(path.join(ROOT, 'frontend/src/workers/detection.worker.js'), 'utf8')
-    .replace(/^import .*;\r?\n/gm, '').replace(/const BUBBLE_SCORE_THRESHOLD =/g, 'let BUBBLE_SCORE_THRESHOLD =');
+  const source = fs.readFileSync(path.join(ROOT, 'frontend/src/lib/readerNet.js'), 'utf8')
+    .replace(/^export /gm, '').replace(/const BUBBLE_SCORE_THRESHOLD =/g, 'let BUBBLE_SCORE_THRESHOLD =');
   vm.runInContext(source + `
+    let models;
     api = {
       async init() {
-        bubbleSession = await ort.InferenceSession.create(_models + '/bubble_detector.onnx', _options);
-        panelSession = await ort.InferenceSession.create(_models + '/panel_detector.onnx', _options);
-        orderingSession = await ort.InferenceSession.create(_models + '/ordering.onnx', _options);
+        models = {
+          ort,
+          bubbleSession: await ort.InferenceSession.create(_models + '/bubble_detector.onnx', _options),
+          panelSession: await ort.InferenceSession.create(_models + '/panel_detector.onnx', _options),
+          orderingSession: await ort.InferenceSession.create(_models + '/ordering.onnx', _options),
+        };
       },
       async detect(image, threshold = .45) {
         BUBBLE_SCORE_THRESHOLD = threshold;
+        const {bubbleSession} = models;
         const {height, width} = getImageInputSize(bubbleSession, 800, 800);
-        const p = preprocessBubble(image, height, width);
+        const p = preprocessBubble(models, image, height, width);
         const result = await bubbleSession.run({[bubbleSession.inputNames[0]]: p.inputTensor});
         const boxes = simplifyPostProcess(result[bubbleSession.outputNames[0]].data, p.scale, p.padX, p.padY);
-        const panels = await rankPanels(await detectPanels(image), image);
+        const panels = await rankPanels(models, await detectPanels(models, image), image);
         let ordered = boxes;
-        if (boxes.length > 1 && panels.length) ordered = (await sortBubblesWithReadingOrderDetails(boxes, panels, assignBubblesToPanelsDetailed(boxes, panels, image), image)).boxes;
+        if (boxes.length > 1 && panels.length) ordered = (await sortBubblesWithReadingOrderDetails(models, boxes, panels, assignBubblesToPanelsDetailed(boxes, panels, image), image)).boxes;
         else if (boxes.length > 1) ordered = mangaOrderSort(boxes);
         return {boxes, ordered, panels};
       }
-    };`, context, { filename: 'production-detection-worker.js' });
+    };`, context, { filename: 'production-reader-net.js' });
   return context.api;
 }
 module.exports = { createRuntime, createDetectionRuntime, tensorToPng, loadImage, createCanvas, ROOT };
