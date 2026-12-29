@@ -1,0 +1,24 @@
+{
+  "name": "@poneglyph/mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP servers of Projet Poneglyph: public reading and chapter annotation.",
+  "bin": {
+    "poneglyph-mcp": "bin/poneglyph-mcp.js"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@napi-rs/canvas": "^1.2.1",
+    "@poneglyph/shared": "*",
+    "onnxruntime-node": "^1.30.0",
+    "zod": "^4.4.3"
+  }
+}

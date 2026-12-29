@@ -16,6 +16,7 @@ Application Tauri (charge le même site)       └──► API Express (port 30
 | `frontend/` | Site, éditeur d’annotation, modèles exécutés dans le navigateur | `src/app/` |
 | `backend/` | API de l’application, API publique, imports | `src/index.js` (processus), `src/app.js` (routes) |
 | `packages/shared/` | Limites d’entrée, prompts, registre des modèles, règles des lots OCR | `src/index.js` |
+| `packages/mcp/` | Serveurs MCP lancés sur la machine de l’utilisateur ; ils passent par l’API | `bin/poneglyph-mcp.js` |
 | `frontend/src-tauri/` | Shell de bureau : lancement du serveur OCR, session ChatGPT | `src/main.rs` |
 | `desktop_backend/` | OCR local sur carte graphique | `local_ocr_server.py` |
 | `docker_scripts/` | Entraînement, évaluation, export et publication des modèles | un README par pipeline |
@@ -60,6 +61,7 @@ Bulle  Proposé ─► Validé
 - **API et Supabase.** L’API utilise la clé `service_role`, qui ignore les règles RLS. Chaque route vérifie donc elle-même la session et le rôle.
 - **Images.** Les originaux sont dans un bucket privé. Le public reçoit une version floutée hors des bulles.
 - **Clés d’IA personnelles.** Elles restent dans le navigateur. Les relais DeepSeek et Mistral du site les transmettent sans les conserver.
+- **Serveurs MCP.** Le serveur public n’a pas de jeton et n’appelle que des routes publiques. Le serveur d’annotation agit avec la session d’un compte, gardée hors du dépôt ; l’API vérifie ses droits comme pour le site.
 - **Application de bureau.** La page distante n’accède qu’aux commandes Tauri autorisées. Les modèles sont vérifiés par taille et SHA-256 avant chargement.
 
 ## Modèles

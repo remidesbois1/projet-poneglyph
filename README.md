@@ -30,6 +30,7 @@ Le logiciel peut gérer plusieurs séries. Les résultats publiés dans ce READM
 | `desktop_backend/` | Serveur OCR local lancé et supervisé par Tauri | FastAPI, PyTorch, Transformers |
 | `docker_scripts/` | Export des données, entraînement, évaluation et publication des modèles | Python, Docker |
 | `packages/shared/` | Registre des modèles, prompts, limites communes et règles des lots OCR | JSON, Node.js |
+| `packages/mcp/` | Serveurs MCP : lecture publique et transcription des chapitres par un assistant | Node.js, ONNX Runtime |
 | `scripts/` | Génération et contrôle du registre, outils d’annotation | Node.js, Python |
 | `documentation/` | Architecture, exploitation, protocoles, expériences et résultats générés | Markdown |
 
@@ -42,6 +43,7 @@ projet-poneglyph/
 ├── docker_scripts/             # Scripts MLOps (fine-tuning)
 ├── documentation/              # Documentation technique
 ├── frontend/                   # Interface web Next.js et shell Tauri v2
+├── packages/mcp/               # Serveurs MCP (lecture publique, transcription)
 ├── packages/shared/            # Registre des modèles, prompts et limites communes
 ├── scripts/                    # Registre et outils d'annotation
 └── README.md
@@ -213,7 +215,7 @@ La version de l’application est celle de `frontend/src-tauri/Cargo.toml`. L’
 ### Vérifications
 
 ```bash
-npm test                 # API, SQL (PGlite) et frontend
+npm test                 # API, SQL (PGlite), frontend et MCP
 npm run lint
 npm run typecheck
 npm run registry:check   # README et documents générés à jour
@@ -244,6 +246,7 @@ Les pipelines d’export, d’entraînement, d’évaluation et de publication s
 | Recherche locale F2LLM | [`documentation/recherche-f2llm.md`](documentation/recherche-f2llm.md) |
 | Lots OCR d’un chapitre | [`documentation/ocr_batch_redesign.md`](documentation/ocr_batch_redesign.md) |
 | Frontend | [`frontend/README.md`](frontend/README.md) |
+| Serveurs MCP pour les assistants | [`packages/mcp/README.md`](packages/mcp/README.md) |
 | Backend OCR de l’application de bureau | [`desktop_backend/README.md`](desktop_backend/README.md) |
 | Application de bureau : construction et publication | [`documentation/desktop.md`](documentation/desktop.md) |
 | OCR Indra dans le navigateur | [`documentation/indra_ocr_bubble.md`](documentation/indra_ocr_bubble.md) |
